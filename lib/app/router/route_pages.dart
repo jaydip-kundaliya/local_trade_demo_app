@@ -1,3 +1,4 @@
+import 'package:portfolio/portfolio.dart';
 import 'package:orderbook/orderbook.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:material_ui/material_ui.dart';
@@ -35,7 +36,7 @@ class OrderBookRoutePage extends StatelessWidget {
 @RoutePage(name: 'PortfolioRoute')
 class PortfolioRoutePage extends StatelessWidget {
   const PortfolioRoutePage({super.key});
-  @override Widget build(BuildContext context) => const Scaffold(body: Center(child: Text('Portfolio')));
+  @override Widget build(BuildContext context) => PortfolioPage(navigator: AppNavigationScope.of(context));
 }
 @RoutePage(name: 'ProfileRoute')
 class ProfileRoutePage extends StatelessWidget {

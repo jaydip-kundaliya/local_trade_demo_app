@@ -51,12 +51,14 @@ dependencies:
   profile:
     path: packages/features/profile
   injectable: ^2.5.2
-  search:
-    path: packages/features/search
-  orders:
-    path: packages/features/orders
+  portfolio:
+    path: packages/features/portfolio
   orderbook:
     path: packages/features/orderbook
+  orders:
+    path: packages/features/orders
+  search:
+    path: packages/features/search
 
 dev_dependencies:
   auto_route_generator: ^10.6.0

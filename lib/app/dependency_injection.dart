@@ -1,3 +1,4 @@
+import 'package:portfolio/portfolio.dart';
 import 'package:orderbook/orderbook.dart';
 import 'package:search/search.dart';
 import 'package:orders/dependency_injection.dart';
@@ -24,6 +25,7 @@ void configureDependencies() {
   if (!getIt.isRegistered<TradingNotificationCoordinator>()) getIt.registerLazySingleton<TradingNotificationCoordinator>(() => TradingNotificationCoordinator(getIt<LocalNotificationService>(), getIt<AppPreferencesRepository>(), getIt<OrderStore>()));
   registerOrdersDependencies(getIt);
   registerOrderBookDependencies(getIt);
+  registerPortfolioDependencies(getIt);
   registerDashboardDependencies(getIt);
   registerWatchlistDependencies(getIt);
   registerProfileDependencies(getIt);

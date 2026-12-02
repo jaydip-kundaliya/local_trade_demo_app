@@ -967,6 +967,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.5.3"
+  portfolio:
+    dependency: "direct main"
+    description:
+      path: "packages/features/portfolio"
+      relative: true
+    source: path
+    version: "0.1.0"
   profile:
     dependency: "direct main"
     description:

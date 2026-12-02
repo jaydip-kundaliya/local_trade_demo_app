@@ -28,10 +28,21 @@ class _DashboardSessionStatusState extends State<DashboardSessionStatus> {
   @override void dispose(){timer?.cancel();super.dispose();}
   @override Widget build(BuildContext context)=>Wrap(spacing:8,runSpacing:4,crossAxisAlignment:WrapCrossAlignment.center,children:[Chip(label:Text('Session: ${demoMarketSession(DateTime.now())}')),const Text('Paper trading • Simulated feed')]);
 }
-class DashboardPortfolioPreview extends StatelessWidget {
+class DashboardPortfolioPreview extends StatefulWidget {
   const DashboardPortfolioPreview({this.onPortfolio,super.key});
   final VoidCallback? onPortfolio;
-  @override Widget build(BuildContext context)=>AppCard(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const AppSectionHeader(title:'Portfolio Summary'),const Text('Current value'),SensitiveValueText('₹0.00',type:SensitiveValueType.currency,style:Theme.of(context).textTheme.headlineSmall),const SizedBox(height:12),const Row(children:[Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('Invested value'),SensitiveValueText('₹0.00',type:SensitiveValueType.currency)])),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('Total P&L'),SensitiveValueText('₹0.00 (0.00%)',type:SensitiveValueType.currency)]))]),const SizedBox(height:8),const Text('Portfolio module not connected yet.'),if(onPortfolio!=null)TextButton(onPressed:onPortfolio,child:const Text('Open Portfolio')) ]));
+  @override State<DashboardPortfolioPreview> createState()=>_DashboardPortfolioPreviewState();
+}
+class _DashboardPortfolioPreviewState extends State<DashboardPortfolioPreview> {
+  late final PositionService service;
+  StreamSubscription<List<DerivedPosition>>? subscription;
+  List<DerivedPosition>? positions;
+  bool failed=false;
+  int revision=0;
+  @override void initState(){super.initState();service=GetIt.instance<PositionService>();subscription=service.positionChanges.listen((p){revision++;if(mounted)setState((){positions=p;failed=false;});},onError:(Object e){if(mounted)setState(()=>failed=true);});_load();}
+  Future<void> _load() async {final r=++revision;try{final p=await service.getPositions();if(mounted&&r==revision)setState((){positions=p;failed=false;});}catch(_){if(mounted&&r==revision)setState(()=>failed=true);}}
+  @override void dispose(){subscription?.cancel();super.dispose();}
+  @override Widget build(BuildContext context)=>AppCard(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const AppSectionHeader(title:'Portfolio Summary'),if(failed)TextButton(onPressed:_load,child:const Text('Retry portfolio')) else if(positions==null)const LinearProgressIndicator() else BlocBuilder<MarketBloc,MarketState>(builder:(context,state){final p=positions!;final cost=p.fold<double>(0,(sum,l)=>sum+l.quantity*l.averageCost);final value=p.fold<double>(0,(sum,l)=>sum+l.quantity*(state.livePrices[l.marketKey]?.ltp??GetIt.instance<LivePriceStreamManager>().latestFor(l.marketKey)?.ltp??l.staticLtp));return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Current value'),SensitiveValueText('₹${value.toStringAsFixed(2)}',type:SensitiveValueType.currency,style:Theme.of(context).textTheme.headlineSmall),const SizedBox(height:12),Row(children:[Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Invested value'),SensitiveValueText('₹${cost.toStringAsFixed(2)}',type:SensitiveValueType.currency)])),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Unrealised P&L'),SensitiveValueText('₹${(value-cost).toStringAsFixed(2)}',type:SensitiveValueType.currency)]))])]);}),if(widget.onPortfolio!=null)TextButton(onPressed:widget.onPortfolio,child:const Text('Open Portfolio'))]));
 }
 class DashboardQuickActions extends StatelessWidget {
   const DashboardQuickActions({required this.onSearch,this.onOrders,super.key});
