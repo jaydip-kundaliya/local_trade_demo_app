@@ -97,3 +97,17 @@ class OrderEntryRouteArgs {
   final TradeSide? side;
   final OrderDto? previousOrder;
 }
+
+class FundDetailsRoute extends PageRouteInfo<FundDetailsRouteArgs> {
+  FundDetailsRoute({required String fundId, required TradeExchange exchange, List<PageRouteInfo>? children}) : super(FundDetailsRoute.name, args: FundDetailsRouteArgs(fundId: fundId, exchange: exchange), initialChildren: children);
+  static const String name = 'FundDetailsRoute';
+  static PageInfo page = PageInfo(name, builder: (data) {
+    final args = data.argsAs<FundDetailsRouteArgs>();
+    return FundDetailsRoutePage(fundId: args.fundId, exchange: args.exchange);
+  });
+}
+class FundDetailsRouteArgs {
+  const FundDetailsRouteArgs({required this.fundId, required this.exchange});
+  final String fundId;
+  final TradeExchange exchange;
+}

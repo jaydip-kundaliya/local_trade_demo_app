@@ -1,4 +1,6 @@
 import 'package:auto_route/auto_route.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:fund/fund.dart';
 import 'package:core_data/core_data.dart';
 import 'package:navigation_contract/navigation_contract.dart';
 import '../router/app_router.dart';
@@ -20,6 +22,28 @@ final class AppNavigatorImpl implements AppNavigator {
   @override
   Future<void> openOrders({required String fundId, required TradeExchange exchange, TradeSide? side, OrderDto? previousOrder}) async {
     await _router.push<void>(OrderEntryRoute(fundId: fundId, exchange: exchange, side: side, previousOrder: previousOrder));
+  }
+  @override
+  Future<void> openFund({required String fundId, required TradeExchange exchange, bool fullScreen = false}) async {
+    if (fullScreen) {
+      await _router.push<void>(FundDetailsRoute(fundId: fundId, exchange: exchange));
+      return;
+    }
+    final context = _router.navigatorKey.currentContext;
+    if (context == null) return;
+    final action = await showModalBottomSheet<String>(
+      context: context, useSafeArea: true, isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => FundSheet(
+        fundId: fundId, exchange: exchange, navigator: this,
+        onAction: (action) => Navigator.of(sheetContext).pop(action),
+      ),
+    );
+    if (action == 'full') {
+      await openFund(fundId: fundId, exchange: exchange, fullScreen: true);
+    } else if (action == 'buy' || action == 'sell') {
+      await openOrders(fundId: fundId, exchange: exchange, side: action == 'buy' ? TradeSide.buy : TradeSide.sell);
+    }
   }
   @override
   Future<void> openOrderBook() async => goToOrders();

@@ -3,14 +3,14 @@ description: Local demo order history and management.
 publish_to: none
 version: 0.1.0
 environment:
-  sdk: ^3.12.1
+  sdk: ^3.14.0
 dependencies:
   flutter:
     sdk: flutter
   material_ui: ^1.1.0
   flutter_bloc: ^9.1.1
   path_provider: ^2.1.5
-  get_it: ^8.2.0
+  get_it: ^9.3.0
   core_data:
     path: ../../foundation/core_data
   core_ui:

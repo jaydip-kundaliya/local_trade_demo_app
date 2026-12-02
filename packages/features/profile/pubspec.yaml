@@ -3,7 +3,7 @@ description: Local trader profile and settings.
 publish_to: none
 version: 0.1.0
 environment:
-  sdk: ^3.12.1
+  sdk: ^3.14.0
 dependencies:
   navigation_contract:
     path: ../../navigation/navigation_contract
@@ -15,7 +15,7 @@ dependencies:
   core_ui:
     path: ../../foundation/core_ui
   flutter_bloc: ^9.1.1
-  get_it: ^8.2.0
+  get_it: ^9.3.0
   local_auth: ^3.0.2
   image_picker: ^1.2.4
   path_provider: ^2.1.5

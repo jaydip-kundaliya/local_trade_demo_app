@@ -4,7 +4,7 @@ publish_to: none
 version: 0.1.0
 
 environment:
-  sdk: ^3.12.1
+  sdk: ^3.14.0
 
 dependencies:
   navigation_contract:
@@ -16,8 +16,8 @@ dependencies:
   flutter:
     sdk: flutter
   flutter_bloc: ^9.1.1
-  get_it: ^8.2.0
-  injectable: ^2.5.2
+  get_it: ^9.3.0
+  injectable: ^3.0.0
   material_ui: ^1.1.0
 
 dev_dependencies:

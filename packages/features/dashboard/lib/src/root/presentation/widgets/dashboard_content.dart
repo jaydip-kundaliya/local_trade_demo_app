@@ -62,8 +62,7 @@ class _DashboardContentState extends State<DashboardContent> {
     final key = MarketInstrumentKey(fundId:id,exchange:exchange).value;
     setState(() { recent = [key,...recent.where((x)=>x!=key)].take(8).toList(); });
     _save();
-    final bloc = context.read<MarketBloc>();
-    showModalBottomSheet<void>(context:context, isScrollControlled:true, builder: (_) => BlocProvider.value(value:bloc,child: DashboardInstrumentPreview(marketKey:key, navigator:widget.navigator)));
+    widget.navigator?.openFund(fundId: id, exchange: exchange);
   }
   Future<void> _search() async {
     final selected = await widget.navigator?.openSearch();

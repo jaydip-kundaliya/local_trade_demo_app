@@ -37,7 +37,7 @@ dependencies:
   cupertino_icons: ^1.0.8
   auto_route: ^11.1.0
   flutter_bloc: ^9.1.1
-  get_it: ^8.2.0
+  get_it: ^9.3.0
   core_data:
     path: packages/foundation/core_data
   core_ui:
@@ -50,7 +50,9 @@ dependencies:
     path: packages/features/watchlist
   profile:
     path: packages/features/profile
-  injectable: ^2.5.2
+  injectable: ^3.0.0
+  fund:
+    path: packages/features/fund
   portfolio:
     path: packages/features/portfolio
   orderbook:

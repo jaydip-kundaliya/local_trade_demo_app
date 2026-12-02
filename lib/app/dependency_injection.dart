@@ -1,3 +1,4 @@
+import 'package:fund/dependency_injection.dart';
 import 'package:portfolio/portfolio.dart';
 import 'package:orderbook/orderbook.dart';
 import 'package:search/search.dart';
@@ -26,6 +27,7 @@ void configureDependencies() {
   registerOrdersDependencies(getIt);
   registerOrderBookDependencies(getIt);
   registerPortfolioDependencies(getIt);
+  registerFundDependencies(getIt);
   registerDashboardDependencies(getIt);
   registerWatchlistDependencies(getIt);
   registerProfileDependencies(getIt);

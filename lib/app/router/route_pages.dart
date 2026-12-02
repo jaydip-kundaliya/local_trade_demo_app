@@ -1,3 +1,4 @@
+import 'package:fund/fund.dart';
 import 'package:portfolio/portfolio.dart';
 import 'package:orderbook/orderbook.dart';
 import 'package:auto_route/auto_route.dart';
@@ -71,4 +72,12 @@ class OrderEntryRoutePage extends StatelessWidget {
   final TradeSide? side;
   final OrderDto? previousOrder;
   @override Widget build(BuildContext context) => OrdersScreen(fundId: fundId, exchange: exchange, side: side, previousOrder: previousOrder, navigator: AppNavigationScope.of(context));
+}
+
+@RoutePage(name: 'FundDetailsRoute')
+class FundDetailsRoutePage extends StatelessWidget {
+  const FundDetailsRoutePage({required this.fundId, required this.exchange, super.key});
+  final String fundId;
+  final TradeExchange exchange;
+  @override Widget build(BuildContext context) => FundPage(fundId: fundId, exchange: exchange, navigator: AppNavigationScope.of(context));
 }
