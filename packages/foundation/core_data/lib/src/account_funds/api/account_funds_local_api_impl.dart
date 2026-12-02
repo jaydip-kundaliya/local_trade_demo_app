@@ -5,6 +5,7 @@ import 'package:injectable/injectable.dart';
 
 import '../../cache/key_value_storage.dart';
 import '../../orderbook/store/order_store.dart';
+import '../../orderbook/api/orderbook_local_api_impl.dart';
 import '../models/order_cash_ledger.dart';
 import '../demo/demo_linked_banks.dart';
 import '../exceptions/account_funds_exception.dart';
@@ -15,8 +16,8 @@ import 'account_funds_local_api.dart';
 
 @LazySingleton(as: AccountFundsLocalApi)
 final class AccountFundsLocalApiImpl implements AccountFundsLocalApi {
-  AccountFundsLocalApiImpl(this._storage, {OrderStore? orders})
-    : _orders = orders, _requestDelay = const Duration(milliseconds: 800) {
+  AccountFundsLocalApiImpl(this._storage, {OrderStore? orders, OrderBookLocalApiImpl? database})
+    : _orders = orders, _database = database, _requestDelay = const Duration(milliseconds: 800) {
     _orders?.changes.listen((_) async {
       try { _balanceChanges.add((await _snapshot(await _readStored())).availableBalance); }
       catch (error, stack) { _balanceChanges.addError(error, stack); }
@@ -27,13 +28,14 @@ final class AccountFundsLocalApiImpl implements AccountFundsLocalApi {
     this._storage, {
     this._requestDelay = Duration.zero,
     OrderStore? orders,
-  }) : _orders = orders;
+  }) : _orders = orders, _database = null;
 
   static const storageKey = 'trading_account_funds_v1';
   static const maxAddPaise = 1000000;
 
   final KeyValueStorage _storage;
   final OrderStore? _orders;
+  final OrderBookLocalApiImpl? _database;
   final Duration _requestDelay;
   Future<void>? _pendingMutation;
   final _balanceChanges = StreamController<double>.broadcast();
@@ -46,7 +48,7 @@ final class AccountFundsLocalApiImpl implements AccountFundsLocalApi {
 
   @override
   Future<AccountFundsStorageDto> read() async {
-    await Future<void>.delayed(_requestDelay);
+    if (_orders == null) await Future<void>.delayed(_requestDelay);
     return _snapshot(await _readStored());
   }
 
@@ -58,7 +60,14 @@ final class AccountFundsLocalApiImpl implements AccountFundsLocalApi {
   }) async {
     return _runMutation(() async {
       await Future<void>.delayed(_requestDelay);
-      return _credit(depositId: depositId, amount: amount, bankId: bankId);
+      final store = _orders;
+      if (store == null || _database == null) return _credit(depositId: depositId, amount: amount, bankId: bankId);
+      late AccountFundsStorageDto credited;
+      await store.mutate((orders) async {
+        credited = await _credit(depositId: depositId, amount: amount, bankId: bankId);
+        return orders;
+      });
+      return credited;
     });
   }
 
@@ -104,7 +113,11 @@ final class AccountFundsLocalApiImpl implements AccountFundsLocalApi {
           ),
         ]),
       );
-      await _storage.setString(storageKey, jsonEncode(credited.toJson()));
+      if (_database != null) {
+        await _database.writeWallet(credited);
+      } else {
+        await _storage.setString(storageKey, jsonEncode(credited.toJson()));
+      }
       final snapshot = await _snapshot(credited);
       _balanceChanges.add(snapshot.availableBalance);
       return snapshot;
@@ -158,6 +171,7 @@ final class AccountFundsLocalApiImpl implements AccountFundsLocalApi {
 
   Future<AccountFundsStorageDto> _readStored() async {
     try {
+      if (_database != null) return _database.readWallet();
       final source = await _storage.getString(storageKey);
       if (source == null || source.trim().isEmpty) {
         return AccountFundsStorageDto.empty();

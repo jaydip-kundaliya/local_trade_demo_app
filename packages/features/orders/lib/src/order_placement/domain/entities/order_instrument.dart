@@ -1,4 +1,4 @@
-import 'package:core_data/core_data.dart' hide TradeExchange;
+import 'package:core_data/core_data.dart';
 
 import '../enums/order_enums.dart';
 
@@ -38,6 +38,15 @@ class OrderInstrument {
   final double previousClose;
   final List<TradeOrderType> allowedOrderTypes;
   final List<TradeProduct> allowedProducts;
+
+  // Sample depth offsets move with the simulated LTP; not live exchange quotes.
+  double? _depthPrice(double? offset) {
+    if (offset == null || tickSize <= 0) return null;
+    final price = ((ltp + offset) / tickSize).round() * tickSize;
+    return price > 0 ? price : null;
+  }
+  double? get indicativeBid => _depthPrice(marketByExchange[exchange]?.bidOffset);
+  double? get indicativeAsk => _depthPrice(marketByExchange[exchange]?.askOffset);
 
   bool get isDerivative => instrumentType != OrderInstrumentType.equity;
   int get quantityStep => isDerivative ? lotSize : 1;
@@ -92,11 +101,15 @@ class OrderMarketListing {
     required this.ltp,
     required this.previousClose,
     required this.tickSize,
+    this.bidOffset,
+    this.askOffset,
   });
 
   final double ltp;
   final double previousClose;
   final double tickSize;
+  final double? bidOffset;
+  final double? askOffset;
   double get change => ltp - previousClose;
   double get changePercent =>
       previousClose == 0 ? 0 : change / previousClose * 100;

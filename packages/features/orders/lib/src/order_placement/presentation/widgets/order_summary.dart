@@ -1,6 +1,6 @@
 import 'package:core_ui/core_ui.dart';
 import 'package:core_data/core_data.dart'
-    show LivePriceDirection, LivePriceTick;
+    show LivePriceDirection, LivePriceTick, OrderFill;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -23,6 +23,7 @@ class OrderSummary extends StatelessWidget {
       if (instrument.isDerivative)
         ('Lots', '${state.quantity ~/ instrument.lotSize}'),
       ('Quantity', '${state.quantity}'),
+      ('Validity', state.validity.name.toUpperCase()),
       if (state.showsLimitPrice)
         ('Limit Price', FinancialFormatter.price(state.limitPrice ?? 0)),
       if (state.showsTriggerPrice)
@@ -61,18 +62,29 @@ class OrderSummary extends StatelessWidget {
               ),
             ),
           ),
-          const Text('Paper trading • Full cash funding; no leverage or actual fees charged.'),
+          const Text('Paper trading • Full cash funding; fictional fees deducted on fills.'),
           BlocBuilder<OrderPlacementBloc, OrderPlacementState>(builder: (context, current) {
             final value = current.estimatedOrderValue;
-            final estimatedCharges = value * 0.001;
-            final cash = current.side == OrderSide.buy ? value + (current.showsLimitPrice ? 0 : current.quantity * (current.instrument?.tickSize ?? 0)) : 0.0;
+            final grossPaise = value.isFinite && value > 0 ? (value * 100).round() : 0;
+            final brokerage = OrderFill.brokerageFor(grossPaise) / 100;
+            final tax = OrderFill.taxFor(grossPaise) / 100;
+            final estimatedCharges = brokerage + tax;
+            final cash = current.draft?.requiredCash ?? 0.0;
             return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('Available funds', style: context.textTheme.bodySmall),
               SensitiveValueText(FinancialFormatter.price(current.availableFunds), type: SensitiveValueType.currency),
               Text('Estimated cash requirement (${current.product.name})'),
               SensitiveValueText(FinancialFormatter.price(cash), type: SensitiveValueType.currency),
-              const Text('Illustrative charges (0.1%, not debited)'),
+              const Text('Demo brokerage (estimated)'),
+              SensitiveValueText(FinancialFormatter.price(brokerage), type: SensitiveValueType.currency),
+              const Text('Demo tax (estimated)'),
+              SensitiveValueText(FinancialFormatter.price(tax), type: SensitiveValueType.currency),
+              const Text('Total estimated charges; partial fills may round separately'),
               SensitiveValueText(FinancialFormatter.price(estimatedCharges), type: SensitiveValueType.currency),
+              if (current.side == OrderSide.sell) ...[
+                const Text('Estimated net sale proceeds'),
+                SensitiveValueText(FinancialFormatter.price(value - estimatedCharges), type: SensitiveValueType.currency),
+              ],
               const SizedBox(height: AppSpacing.sm),
             ]);
           }),

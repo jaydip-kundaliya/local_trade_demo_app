@@ -12,9 +12,11 @@ final class OrderCashLedger {
       if (value > 0) {
         settledPaise += isBuy ? -value : value;
       }
+      settledPaise -= order.executionFills.fold<int>(0, (total, fill) => total + fill.chargesPaise);
       if (isBuy && isActive(order.status)) {
-        reservedPaise += paise(order.pendingQuantity *
-          (order.limitPrice ?? order.triggerPrice ?? order.ltp));
+        final gross = order.pendingQuantity * paise(order.limitPrice ?? order.triggerPrice ?? order.ltp);
+        // Reserve a per-unit upper bound for separately rounded partial-fill fees.
+        reservedPaise += gross + order.pendingQuantity * OrderFill.chargesFor(paise(order.limitPrice ?? order.triggerPrice ?? order.ltp));
       }
     }
     executions.sort((a,b) => a.$2.executedAt.compareTo(b.$2.executedAt));

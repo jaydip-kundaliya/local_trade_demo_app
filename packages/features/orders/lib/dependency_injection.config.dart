@@ -32,6 +32,7 @@ _i174.GetIt configureOrdersDependencies(
       gh<_i607.OrderStore>(),
       gh<_i607.PositionService>(),
       gh<_i607.AccountFundsLocalApi>(),
+      gh<_i607.LivePriceStreamManager>(),
     ),
   );
   gh.factory<_i41.OrderPlacementBloc>(
@@ -39,6 +40,7 @@ _i174.GetIt configureOrdersDependencies(
       gh<_i326.OrderPlacementRepository>(),
       gh<_i607.LivePriceStreamManager>(),
       gh<_i607.AppPreferencesRepository>(),
+      gh<_i607.KeyValueStorage>(),
     ),
   );
   return getIt;

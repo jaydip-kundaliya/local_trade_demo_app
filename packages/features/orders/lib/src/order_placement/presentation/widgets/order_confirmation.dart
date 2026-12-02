@@ -20,6 +20,7 @@ class OrderConfirmation extends StatelessWidget {
     final draft = order.draft;
     final status = switch (order.status) {
       PlacedOrderStatus.executed => 'EXECUTED',
+      PlacedOrderStatus.rejected => 'REJECTED',
       PlacedOrderStatus.cancelled => 'CANCELLED',
       PlacedOrderStatus.partiallyFilled => 'PARTIALLY FILLED',
       PlacedOrderStatus.open => 'OPEN',
@@ -42,13 +43,13 @@ class OrderConfirmation extends StatelessWidget {
                 builder: (context, value, child) =>
                     Transform.scale(scale: value, child: child),
                 child: Icon(
-                  Icons.check_circle,
+                  order.status == PlacedOrderStatus.rejected || order.status == PlacedOrderStatus.cancelled ? Icons.cancel_outlined : Icons.check_circle,
                   size: AppSizes.iconLg,
-                  color: context.appColors.positive,
+                  color: order.status == PlacedOrderStatus.rejected || order.status == PlacedOrderStatus.cancelled ? context.colorScheme.error : context.appColors.positive,
                 ),
               ),
               const SizedBox(height: AppSpacing.md),
-              Text(order.status == PlacedOrderStatus.cancelled ? 'Order Cancelled' : 'Order Placed', style: context.textTheme.headlineSmall),
+              Text(order.status == PlacedOrderStatus.rejected ? 'Order Rejected' : order.status == PlacedOrderStatus.cancelled ? 'Order Cancelled' : 'Order Placed', style: context.textTheme.headlineSmall),
               const SizedBox(height: AppSpacing.sm),
               Text(
                 '${draft.side.name.toUpperCase()} · $status',

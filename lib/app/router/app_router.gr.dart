@@ -83,16 +83,17 @@ class LicenceRoute extends PageRouteInfo<void> {
 }
 
 class OrderEntryRoute extends PageRouteInfo<OrderEntryRouteArgs> {
-  OrderEntryRoute({required String fundId, required TradeExchange exchange, TradeSide? side, List<PageRouteInfo>? children}) : super(OrderEntryRoute.name, args: OrderEntryRouteArgs(fundId: fundId, exchange: exchange, side: side), initialChildren: children);
+  OrderEntryRoute({required String fundId, required TradeExchange exchange, TradeSide? side, OrderDto? previousOrder, List<PageRouteInfo>? children}) : super(OrderEntryRoute.name, args: OrderEntryRouteArgs(fundId: fundId, exchange: exchange, side: side, previousOrder: previousOrder), initialChildren: children);
   static const String name = 'OrderEntryRoute';
   static PageInfo page = PageInfo(name, builder: (data) {
     final args = data.argsAs<OrderEntryRouteArgs>();
-    return OrderEntryRoutePage(fundId: args.fundId, exchange: args.exchange, side: args.side);
+    return OrderEntryRoutePage(fundId: args.fundId, exchange: args.exchange, side: args.side, previousOrder: args.previousOrder);
   });
 }
 class OrderEntryRouteArgs {
-  const OrderEntryRouteArgs({required this.fundId, required this.exchange, this.side});
+  const OrderEntryRouteArgs({required this.fundId, required this.exchange, this.side, this.previousOrder});
   final String fundId;
   final TradeExchange exchange;
   final TradeSide? side;
+  final OrderDto? previousOrder;
 }

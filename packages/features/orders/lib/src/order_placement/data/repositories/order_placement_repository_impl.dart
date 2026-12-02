@@ -1,6 +1,7 @@
 import 'dart:math' as math;
+import 'dart:convert';
 
-import 'package:core_data/core_data.dart' hide TradeExchange;
+import 'package:core_data/core_data.dart';
 import 'package:injectable/injectable.dart';
 import 'package:uuid/uuid.dart';
 
@@ -20,12 +21,14 @@ final class OrderPlacementRepositoryImpl implements OrderPlacementRepository {
     this._orderStore,
     this._positions,
     this._accountFundsLocalApi,
+    this._prices,
   );
 
   final TradingLocalApi _tradingLocalApi;
   final OrderStore _orderStore;
   final PositionService _positions;
   final AccountFundsLocalApi _accountFundsLocalApi;
+  final LivePriceStreamManager _prices;
   static const _uuid = Uuid();
 
   @override
@@ -84,11 +87,34 @@ final class OrderPlacementRepositoryImpl implements OrderPlacementRepository {
     if (_placing) throw StateError('Order placement already in progress.');
     _placing = true;
     try {
+      final requestId = draft.clientRequestId ?? _uuid.v4();
+      if (requestId.trim().isEmpty) throw ArgumentError('Client request ID is empty.');
+      final orderId = 'order_$requestId';
+      final fingerprint = jsonEncode([draft.instrument.id, draft.exchange.name, draft.side.name, draft.quantity, draft.orderType.name, draft.product.name, draft.validity.name, draft.orderType.requiresLimitPrice ? draft.limitPrice : null, draft.orderType.requiresTriggerPrice ? draft.triggerPrice : null]);
+      PlacedOrder receipt(OrderDto order, OrderDraft input) {
+        if (order.requestFingerprint != fingerprint) throw const OrderPlacementException('Request ID already belongs to a different order.');
+        return PlacedOrder(id: order.id, draft: input, status: PlacedOrderStatus.values.byName(order.status == 'pending' ? 'open' : order.status), filledQuantity: order.filledQuantity, pendingQuantity: order.pendingQuantity, averagePrice: order.averagePrice, orderValue: order.orderValue ?? 0, createdAt: order.createdAt);
+      }
+      final existing = (await _orderStore.getOrders()).where((o) => o.id == orderId).firstOrNull;
+      if (existing != null) return receipt(existing, draft);
       if (draft.quantity <= 0 || draft.quantity % draft.instrument.quantityStep != 0 ||
           !draft.instrument.ltp.isFinite || draft.instrument.ltp <= 0) {
         throw ArgumentError('Invalid order quantity or market price.');
       }
+      final catalog = await _tradingLocalApi.getFunds();
+      final fund = catalog.where((item) => item.id == draft.instrument.id).firstOrNull;
+      final listing = fund?.listingFor(draft.exchange);
+      if (fund == null || listing == null) throw const OrderPlacementException('Instrument or exchange is unavailable.');
+      final canonical = OrderInstrumentMapper.toDomain(fund);
+      if (!canonical.allowedProducts.contains(draft.product) || !canonical.allowedOrderTypes.contains(draft.orderType) || draft.quantity % canonical.quantityStep != 0) {
+        throw const OrderPlacementException('Invalid product, order type or lot size.');
+      }
+      if (draft.orderType.requiresLimitPrice && !DemoMarketRules.validPrice(draft.limitPrice, listing.tickSize)) throw const OrderPlacementException('Invalid limit price.');
+      if (draft.orderType.requiresTriggerPrice && !DemoMarketRules.validPrice(draft.triggerPrice, listing.tickSize)) throw const OrderPlacementException('Invalid trigger price.');
+      if (draft.orderType == TradeOrderType.stopLoss && (draft.side == OrderSide.buy ? draft.limitPrice! < draft.triggerPrice! : draft.limitPrice! > draft.triggerPrice!)) throw const OrderPlacementException('Limit price must respect trigger price.');
+      if (draft.validity == OrderValidity.ioc && draft.orderType.requiresTriggerPrice) throw const OrderPlacementException('IOC supports Market and Limit orders only.');
       final now = DateTime.now();
+      if (DemoMarketRules.contractExpired(fund.expiryDate, now)) throw const OrderPlacementException('This demo contract has expired. Select a current contract.');
       if (!DemoMarketRules.isOpen(now) && draft.validity != OrderValidity.amo && draft.validity != OrderValidity.gtt) {
         throw const OrderPlacementException('Demo market is closed. Select AMO or GTT.');
       }
@@ -98,31 +124,48 @@ final class OrderPlacementRepositoryImpl implements OrderPlacementRepository {
       if (draft.validity == OrderValidity.gtt && !draft.orderType.requiresTriggerPrice) {
         throw ArgumentError('GTT requires SL or SL-M trigger price.');
       }
+      final tick = _prices.latestFor(MarketInstrumentKey(fundId: fund.id, exchange: draft.exchange).value);
+      final quote = tick != null && DemoMarketRules.freshQuote(tick.timestamp, now) ? tick.ltp : listing.ltp;
+      if (draft.orderType.requiresTriggerPrice && (draft.side == OrderSide.buy ? draft.triggerPrice! <= quote : draft.triggerPrice! >= quote)) throw const OrderPlacementException('Trigger must be on the correct side of the current price.');
+      final selected = canonical.forExchange(draft.exchange);
+      final effective = OrderDraft(instrument: tick != null && DemoMarketRules.freshQuote(tick.timestamp, now) ? selected.withLivePrice(tick) : selected, side: draft.side, exchange: draft.exchange, quantity: draft.quantity, orderType: draft.orderType, product: draft.product, validity: draft.validity, limitPrice: draft.orderType.requiresLimitPrice ? draft.limitPrice : null, triggerPrice: draft.orderType.requiresTriggerPrice ? draft.triggerPrice : null);
       final placed = PlacedOrderMapper.create(
-        id: 'order_${_uuid.v4()}', draft: draft, createdAt: now,
+        id: orderId, draft: effective, createdAt: now,
       );
-      var dto = PlacedOrderMapper.toDto(placed);
+      var dto = PlacedOrderMapper.toDto(placed, requestFingerprint: fingerprint);
+      final liquidityKey = DemoMarketRules.liquidityKey(MarketInstrumentKey(fundId: fund.id, exchange: draft.exchange).value, tick != null && DemoMarketRules.freshQuote(tick.timestamp, now) ? tick.timestamp : now);
+      await _orderStore.mutate((orders) async {
+        final prior = orders.where((o) => o.id == orderId).firstOrNull;
+        if (prior != null) { receipt(prior, draft); dto = prior; return orders; }
       if (DemoMarketRules.isOpen(now) && (draft.validity != OrderValidity.amo || DemoMarketRules.alwaysOpen) &&
           (draft.orderType == TradeOrderType.market || draft.validity == OrderValidity.ioc)) {
-        final quote = draft.instrument.ltp;
         final triggerReached = dto.triggerPrice == null ||
           (dto.side == 'buy' ? quote >= dto.triggerPrice! : quote <= dto.triggerPrice!);
         final limitReached = dto.limitPrice == null ||
           (dto.side == 'buy' ? quote <= dto.limitPrice! : quote >= dto.limitPrice!);
         if (triggerReached && limitReached) {
           final market = draft.orderType.usesEstimatedMarketPrice;
-          final price = market ? DemoMarketRules.marketPrice(quote, draft.instrument.tickSize, dto.side) : quote;
+          final price = market ? DemoMarketRules.marketPrice(quote, listing.tickSize, dto.side) : DemoMarketRules.limitExecutionPrice(quote, listing.tickSize, dto.side);
           if (market && (price - quote).abs() / quote > 0.03) {
             throw const OrderPlacementException('Simulated execution exceeds 3% price protection.');
           }
-          final size = math.min(dto.quantity, DemoMarketRules.capacity(lotSize: draft.instrument.lotSize,
-            derivative: draft.instrument.isDerivative));
-          dto = dto.fillAt(size: size, price: price, time: now, cancelRemainder: draft.validity == OrderValidity.ioc);
+          final capacity = DemoMarketRules.capacity(lotSize: canonical.lotSize, derivative: canonical.isDerivative);
+          final remaining = DemoMarketRules.remainingLiquidity(orders, liquidityKey, capacity);
+          final step = canonical.quantityStep;
+          final size = (math.min(dto.quantity, remaining) ~/ step) * step;
+          if (size > 0 && (!market && (dto.side == 'buy' ? price > dto.limitPrice! : price < dto.limitPrice!))) {
+            if (draft.validity == OrderValidity.ioc) dto = dto.copyWith(status: 'cancelled', pendingQuantity: 0);
+          } else if (size > 0) {
+            dto = dto.fillAt(size: size, price: price, time: now, cancelRemainder: draft.validity == OrderValidity.ioc, liquidityKey: liquidityKey);
+          } else if (draft.validity == OrderValidity.ioc) {
+            dto = dto.copyWith(status: 'cancelled', pendingQuantity: 0);
+          }
         } else if (draft.validity == OrderValidity.ioc) {
           dto = dto.copyWith(status: 'cancelled', pendingQuantity: 0);
         }
       }
-      await _orderStore.mutate((orders) async {
+        if (DemoMarketRules.contractExpired(fund.expiryDate, DateTime.now())) throw const OrderPlacementException('Contract expired before submission.');
+        if (dto.validity != 'GTT' && dto.validity != 'AMO' && !DemoMarketRules.eligible(dto.validity, dto.createdAt, DateTime.now())) throw const OrderPlacementException('Demo market session ended.');
         if (draft.side == OrderSide.buy) {
           final funds = await _accountFundsLocalApi.read();
           final ledger = OrderCashLedger([dto]);
@@ -140,11 +183,7 @@ final class OrderPlacementRepositoryImpl implements OrderPlacementRepository {
         }
         return <OrderDto>[...orders, dto];
       });
-      return PlacedOrder(id: dto.id, draft: draft,
-        status: PlacedOrderStatus.values.byName(dto.status),
-        filledQuantity: dto.filledQuantity, pendingQuantity: dto.pendingQuantity,
-        averagePrice: dto.averagePrice, orderValue: dto.orderValue ?? 0,
-        createdAt: dto.createdAt);
+      return receipt(dto, effective);
     } finally { _placing = false; }
   }
 }

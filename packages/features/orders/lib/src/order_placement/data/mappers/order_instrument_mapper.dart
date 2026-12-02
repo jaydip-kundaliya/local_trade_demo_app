@@ -1,9 +1,16 @@
-import 'package:core_data/core_data.dart' hide TradeExchange;
+import 'package:core_data/core_data.dart';
 
 import '../../domain/entities/order_instrument.dart';
 import '../../domain/enums/order_enums.dart';
 
 abstract final class OrderInstrumentMapper {
+  static double? _offset(FundDto fund, TradeExchange exchange, bool bid) {
+    final selected = fund.forExchange(exchange);
+    final levels = bid ? selected.marketDepth.bids : selected.marketDepth.asks;
+    final prices = levels.map((level) => level.price).where((price) => price.isFinite && price > 0 && (bid ? price <= selected.ltp : price >= selected.ltp)).toList()..sort();
+    if (prices.isEmpty) return null;
+    return (bid ? prices.last : prices.first) - selected.ltp;
+  }
   static OrderInstrument toDomain(FundDto dto) {
     final type = switch (dto.instrumentType.trim().toUpperCase()) {
       'FUTURE' => OrderInstrumentType.future,
@@ -27,6 +34,8 @@ abstract final class OrderInstrumentMapper {
             ltp: listing.ltp,
             previousClose: listing.previousClose,
             tickSize: listing.tickSize,
+            bidOffset: _offset(dto, listing.exchange, true),
+            askOffset: _offset(dto, listing.exchange, false),
           ),
       },
       ltp: dto.ltp,

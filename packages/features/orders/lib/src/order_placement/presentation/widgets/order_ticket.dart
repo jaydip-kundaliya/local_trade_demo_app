@@ -84,10 +84,7 @@ class OrderTicket extends StatelessWidget {
                       errorText: state.errorFor('quantity'),
                     ),
                     BlocBuilder<OrderPlacementBloc, OrderPlacementState>(builder: (context, current) {
-                      final i = current.instrument!;
-                      final price = current.showsLimitPrice ? current.limitPrice ?? 0 : (current.showsTriggerPrice ? current.triggerPrice ?? 0 : i.ltp) + i.tickSize;
-                      final max = current.side == OrderSide.sell ? current.availableSellQuantity : price > 0 ? (current.availableFunds / price).floor() : 0;
-                      final qty = (max ~/ i.quantityStep) * i.quantityStep;
+                      final qty = current.draft?.maximumQuantity(current.availableFunds, current.availableSellQuantity) ?? 0;
                       return TextButton(onPressed: qty > 0 ? () => bloc.add(OrderQuantityChanged('$qty')) : null, child: const Text('Use maximum quantity'));
                     }),
                     const SizedBox(height: AppSpacing.lg),
@@ -133,9 +130,10 @@ class OrderTicket extends StatelessWidget {
                       const SizedBox(height: AppSpacing.md),
                     ],
                     if (state.showsLimitPrice) ...[
-                      Wrap(spacing: 8, children: [for (final label in ['LTP','Bid','Ask']) ActionChip(label: Text(label == 'LTP' ? label : 'Indicative $label'), onPressed: () {
+                      Wrap(spacing: 8, children: [for (final label in ['LTP','Bid','Ask']) ActionChip(label: Text(label == 'LTP' ? label : 'Demo depth $label'), onPressed: () {
                         final i = bloc.state.instrument!;
-                        final price = i.ltp + (label == 'Bid' ? -i.tickSize : label == 'Ask' ? i.tickSize : 0);
+                        final price = label == 'Bid' ? i.indicativeBid : label == 'Ask' ? i.indicativeAsk : i.ltp;
+                        if (price == null) return;
                         if (price > 0) bloc.add(OrderLimitPriceChanged(price.toStringAsFixed(2)));
                       })]),
                       PriceInput(
@@ -147,7 +145,7 @@ class OrderTicket extends StatelessWidget {
                       ),
                       const SizedBox(height: AppSpacing.md),
                     ],
-                    SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Review before placing order'), value: state.reviewBeforeSubmit, onChanged: (value) => bloc.add(OrderReviewPreferenceChanged(value))),
+                    SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Review before placing order'), subtitle: const Text('Saved for future tickets'), value: state.reviewBeforeSubmit, onChanged: (value) => bloc.add(OrderReviewPreferenceChanged(value))),
                     ExpansionTile(
                       tilePadding: EdgeInsets.zero,
                       expandedAlignment: Alignment.centerLeft,

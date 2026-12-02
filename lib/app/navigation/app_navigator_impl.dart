@@ -18,8 +18,8 @@ final class AppNavigatorImpl implements AppNavigator {
       _router.push<SearchResult>(SearchRoute(request: request));
 
   @override
-  Future<void> openOrders({required String fundId, required TradeExchange exchange, TradeSide? side}) async {
-    await _router.push<void>(OrderEntryRoute(fundId: fundId, exchange: exchange, side: side));
+  Future<void> openOrders({required String fundId, required TradeExchange exchange, TradeSide? side, OrderDto? previousOrder}) async {
+    await _router.push<void>(OrderEntryRoute(fundId: fundId, exchange: exchange, side: side, previousOrder: previousOrder));
   }
   @override
   Future<void> openOrderBook() async => goToOrders();

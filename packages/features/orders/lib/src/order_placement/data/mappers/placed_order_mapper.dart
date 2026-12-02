@@ -5,10 +5,11 @@ import '../../domain/entities/placed_order.dart';
 import '../../domain/enums/order_enums.dart';
 
 abstract final class PlacedOrderMapper {
-  static OrderDto toDto(PlacedOrder order) {
+  static OrderDto toDto(PlacedOrder order, {String? requestFingerprint}) {
     final draft = order.draft;
     return OrderDto(
       id: order.id,
+      requestFingerprint: requestFingerprint,
       fundId: draft.instrument.id,
       symbol: draft.instrument.symbol,
       companyName: draft.instrument.companyName,

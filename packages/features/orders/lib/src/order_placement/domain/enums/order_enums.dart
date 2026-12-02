@@ -1,8 +1,6 @@
-import 'package:core_data/core_data.dart' as core;
+export 'package:core_data/core_data.dart' show TradeExchange;
 
 enum OrderSide { buy, sell }
-
-typedef TradeExchange = core.TradeExchange;
 
 enum TradeOrderType { market, limit, stopLoss, stopLossMarket }
 
@@ -12,7 +10,7 @@ enum OrderValidity { day, ioc, amo, gtt }
 
 enum OrderInstrumentType { equity, future, option }
 
-enum PlacedOrderStatus { open, triggerPending, executed, cancelled, partiallyFilled }
+enum PlacedOrderStatus { open, triggerPending, executed, cancelled, partiallyFilled, rejected }
 
 extension TradeOrderTypeRules on TradeOrderType {
   bool get requiresLimitPrice =>

@@ -1,3 +1,4 @@
+import 'package:orderbook/orderbook.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -29,7 +30,7 @@ class WatchlistRoutePage extends StatelessWidget {
 @RoutePage(name: 'OrderBookRoute')
 class OrderBookRoutePage extends StatelessWidget {
   const OrderBookRoutePage({super.key});
-  @override Widget build(BuildContext context) => OrderActivityPage(navigator: AppNavigationScope.of(context));
+  @override Widget build(BuildContext context) => OrderBookPage(navigator: AppNavigationScope.of(context));
 }
 @RoutePage(name: 'PortfolioRoute')
 class PortfolioRoutePage extends StatelessWidget {
@@ -63,9 +64,10 @@ class LicenceRoutePage extends StatelessWidget {
 
 @RoutePage(name: 'OrderEntryRoute')
 class OrderEntryRoutePage extends StatelessWidget {
-  const OrderEntryRoutePage({required this.fundId, required this.exchange, this.side, super.key});
+  const OrderEntryRoutePage({required this.fundId, required this.exchange, this.side, this.previousOrder, super.key});
   final String fundId;
   final TradeExchange exchange;
   final TradeSide? side;
-  @override Widget build(BuildContext context) => OrdersScreen(fundId: fundId, exchange: exchange, side: side, navigator: AppNavigationScope.of(context));
+  final OrderDto? previousOrder;
+  @override Widget build(BuildContext context) => OrdersScreen(fundId: fundId, exchange: exchange, side: side, previousOrder: previousOrder, navigator: AppNavigationScope.of(context));
 }

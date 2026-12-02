@@ -1,4 +1,4 @@
-import 'package:core_data/core_data.dart' hide TradeExchange;
+import 'package:core_data/core_data.dart';
 import 'package:navigation_contract/navigation_contract.dart' show TradeSide;
 
 import '../../domain/enums/order_enums.dart';
@@ -12,10 +12,12 @@ final class OrderPlacementStarted extends OrderPlacementEvent {
     required this.fundId,
     this.exchange = TradeExchange.nse,
     this.side,
+    this.previousOrder,
   });
   final String fundId;
   final TradeExchange exchange;
   final TradeSide? side;
+  final OrderDto? previousOrder;
 }
 
 final class OrderSideChanged extends OrderPlacementEvent {

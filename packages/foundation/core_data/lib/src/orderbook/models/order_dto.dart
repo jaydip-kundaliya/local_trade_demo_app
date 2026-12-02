@@ -1,13 +1,28 @@
+class OrderHistoryEntry {
+  const OrderHistoryEntry(this.label, this.at);
+  final String label;
+  final DateTime at;
+  factory OrderHistoryEntry.fromJson(Map<String,dynamic> json) => OrderHistoryEntry(json['label'] as String, DateTime.parse(json['at'] as String));
+  Map<String,dynamic> toJson() => {'label': label, 'at': at.toIso8601String()};
+}
+
 class OrderFill {
-  const OrderFill({required this.quantity, required this.price, required this.executedAt});
+  const OrderFill({required this.quantity, required this.price, required this.executedAt, this.liquidityKey, this.brokeragePaise = 0, this.taxPaise = 0});
   final int quantity;
   final double price;
   final DateTime executedAt;
-  int get valuePaise => (quantity * price * 100).round();
+  final String? liquidityKey;
+  final int brokeragePaise;
+  final int taxPaise;
+  int get chargesPaise => brokeragePaise + taxPaise;
+  static int brokerageFor(int valuePaise) => (valuePaise * 5 + 9999) ~/ 10000;
+  static int taxFor(int valuePaise) => (valuePaise * 5 + 9999) ~/ 10000;
+  static int chargesFor(int valuePaise) => brokerageFor(valuePaise) + taxFor(valuePaise);
+  int get valuePaise => quantity * (price * 100).round();
   factory OrderFill.fromJson(Map<String, dynamic> json) => OrderFill(
     quantity: json['quantity'] as int, price: (json['price'] as num).toDouble(),
-    executedAt: DateTime.parse(json['executedAt'] as String));
-  Map<String, dynamic> toJson() => {'quantity':quantity,'price':price,'executedAt':executedAt.toIso8601String()};
+    executedAt: DateTime.parse(json['executedAt'] as String), liquidityKey: json['liquidityKey'] as String?, brokeragePaise: json['brokeragePaise'] as int? ?? 0, taxPaise: json['taxPaise'] as int? ?? 0);
+  Map<String, dynamic> toJson() => {'quantity':quantity,'price':price,'executedAt':executedAt.toIso8601String(),'liquidityKey':liquidityKey,'brokeragePaise':brokeragePaise,'taxPaise':taxPaise};
 }
 
 class OrderDto {
@@ -30,12 +45,14 @@ class OrderDto {
     required this.createdAt,
     required this.updatedAt,
     this.exchangeOrderId,
+    this.requestFingerprint,
     this.averagePrice,
     this.limitPrice,
     this.triggerPrice,
     this.orderValue,
     this.rejectionReason,
     this.fills = const [],
+    this.history = const [],
   });
 
   factory OrderDto.fromJson(Map<String, dynamic> json) {
@@ -67,6 +84,7 @@ class OrderDto {
     return OrderDto(
       id: json['id'] as String,
       exchangeOrderId: json['exchangeOrderId'] as String?,
+      requestFingerprint: json['requestFingerprint'] as String?,
       fundId: json['fundId'] as String,
       symbol: json['symbol'] as String,
       companyName: json['companyName'] as String,
@@ -87,6 +105,7 @@ class OrderDto {
       validity: json['validity'] as String,
       rejectionReason: json['rejectionReason'] as String?,
       fills: List<OrderFill>.unmodifiable((json['fills'] as List? ?? const []).map((value) => OrderFill.fromJson(Map<String, dynamic>.from(value as Map)))),
+      history: List<OrderHistoryEntry>.unmodifiable((json['history'] as List? ?? const []).map((e) => OrderHistoryEntry.fromJson(Map<String,dynamic>.from(e as Map)))),
       createdAt: createdAt,
       updatedAt: updatedAt,
     );
@@ -94,6 +113,7 @@ class OrderDto {
 
   final String id;
   final String? exchangeOrderId;
+  final String? requestFingerprint;
   final String fundId;
   final String symbol;
   final String companyName;
@@ -116,6 +136,7 @@ class OrderDto {
   final DateTime createdAt;
   final DateTime updatedAt;
   final List<OrderFill> fills;
+  final List<OrderHistoryEntry> history;
 
   List<OrderFill> get executionFills => fills.isNotEmpty ? fills :
       (filledQuantity > 0 || status == 'executed') ? [OrderFill(
@@ -124,11 +145,11 @@ class OrderDto {
 
   int get executionValuePaise => executionFills.fold(0, (sum, fill) => sum + fill.valuePaise);
 
-  OrderDto fillAt({required int size, required double price, required DateTime time, bool cancelRemainder = false}) {
+  OrderDto fillAt({required int size, required double price, required DateTime time, bool cancelRemainder = false, String? liquidityKey}) {
     if (size <= 0 || size > pendingQuantity || !price.isFinite || price <= 0) {
       throw ArgumentError('Invalid execution fill.');
     }
-    final nextFills = List<OrderFill>.unmodifiable([...executionFills, OrderFill(quantity: size, price: price, executedAt: time)]);
+    final nextFills = List<OrderFill>.unmodifiable([...executionFills, OrderFill(quantity: size, price: price, executedAt: time, liquidityKey: liquidityKey, brokeragePaise: OrderFill.brokerageFor(size * (price * 100).round()), taxPaise: OrderFill.taxFor(size * (price * 100).round()))]);
     final filled = filledQuantity + size;
     final remaining = quantity - filled;
     final valuePaise = nextFills.fold<int>(0, (sum, fill) => sum + fill.valuePaise);
@@ -145,6 +166,7 @@ class OrderDto {
     double? limitPrice,
     double? triggerPrice,
     List<OrderFill>? fills,
+    List<OrderHistoryEntry>? history,
     int? filledQuantity,
     int? pendingQuantity,
     double? averagePrice,
@@ -154,6 +176,7 @@ class OrderDto {
   }) => OrderDto(
     id: id,
     exchangeOrderId: exchangeOrderId,
+    requestFingerprint: requestFingerprint,
     fundId: fundId,
     symbol: symbol,
     companyName: companyName,
@@ -176,11 +199,13 @@ class OrderDto {
     createdAt: createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
     fills: fills ?? this.fills,
+    history: history ?? this.history,
   );
 
   Map<String, dynamic> toJson() => <String, dynamic>{
     'id': id,
     'exchangeOrderId': exchangeOrderId,
+    'requestFingerprint': requestFingerprint,
     'fundId': fundId,
     'symbol': symbol,
     'companyName': companyName,
@@ -202,6 +227,7 @@ class OrderDto {
     'rejectionReason': rejectionReason,
     'createdAt': createdAt.toIso8601String(),
     'updatedAt': updatedAt.toIso8601String(),
+    'history': history.map((e) => e.toJson()).toList(),
     'fills': fills.map((fill) => fill.toJson()).toList(),
   };
 }
