@@ -1,3 +1,4 @@
+import 'package:watchlist/watchlist.dart';
 import 'package:dashboard/dashboard.dart';
 import 'package:core_data/core_data.dart';
 import 'package:core_data/dependency_injection.dart';
@@ -12,6 +13,7 @@ void configureDependencies() {
   if (getIt.isRegistered<TradingLocalApi>()) return;
   registerCoreDataDependencies(getIt);
   registerDashboardDependencies(getIt);
+  registerWatchlistDependencies(getIt);
   getIt.registerFactory<ThemeBloc>(
     () => ThemeBloc(getIt<AppPreferencesRepository>()),
   );

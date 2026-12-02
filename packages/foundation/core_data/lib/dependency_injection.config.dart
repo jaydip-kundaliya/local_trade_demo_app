@@ -35,6 +35,9 @@ import 'package:core_data/src/trading/api/trading_local_api_impl.dart' as _i125;
 import 'package:get_it/get_it.dart' as _i174;
 import 'package:injectable/injectable.dart' as _i526;
 
+import 'src/watchlist/api/watchlist_local_api.dart';
+import 'src/watchlist/api/watchlist_local_api_impl.dart';
+
 // initializes the registration of main-scope dependencies inside of GetIt
 _i174.GetIt configureCoreDataDependencies(
   _i174.GetIt getIt, {
@@ -65,5 +68,6 @@ _i174.GetIt configureCoreDataDependencies(
   gh.lazySingleton<_i376.AppPreferencesRepository>(
     () => _i376.AppPreferencesRepository(gh<_i464.AppPreferencesLocalApi>()),
   );
+  gh.lazySingleton<WatchlistLocalApi>(() => WatchlistLocalApiImpl(gh<_i767.KeyValueStorage>()));
   return getIt;
 }
