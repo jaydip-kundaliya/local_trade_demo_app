@@ -18,7 +18,7 @@ class ProfileContent extends StatelessWidget {
   const ProfileContent({required this.onNotificationsChanged,required this.notificationPermissionBlocked});
   final ValueChanged<bool> onNotificationsChanged;
   final bool notificationPermissionBlocked;
-  void _page(BuildContext context,String title,Widget body)=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>ProfileSubpage(title: title, child: ListView(children:[body]))));
+  void _page(BuildContext context,String title,Widget body)=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>ProfileSubpage(title: title, child: ListView(padding: const EdgeInsets.only(bottom: AppSpacing.xl), children:[body]))));
   void _notice(BuildContext context,String title,String text)=>_page(context,title,Text(text));
   Widget _section(String name, List<Widget> items) => Padding(
     padding: const EdgeInsets.only(top: AppSpacing.xl),
@@ -51,7 +51,32 @@ class ProfileContent extends StatelessWidget {
       value: value, onChanged: change,
     ));
   Future<void> _choose<T>(BuildContext context,String title,Map<T,String> options,T current,ValueChanged<T> onChanged) async {
-    final selected=await showModalBottomSheet<T>(context:context,builder:(ctx)=>SafeArea(child:ListView(shrinkWrap:true,children:[Padding(padding:const EdgeInsets.all(16),child:Text(title,style:Theme.of(ctx).textTheme.titleLarge)),for(final entry in options.entries)ListTile(title:Text(entry.value),trailing:entry.key==current?const Icon(Icons.check):null,onTap:()=>Navigator.pop(ctx,entry.key))])));
+    final selected = await showModalBottomSheet<T>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: AppSpacing.screenPadding,
+          child: ListTileTheme(
+            contentPadding: EdgeInsets.zero,
+            child: ListView(
+              shrinkWrap: true,
+              padding: EdgeInsets.zero,
+              children: [
+                ProfileInnerHeader(title: title),
+                const SizedBox(height: AppSpacing.md),
+                for (final entry in options.entries)
+                  ListTile(
+                    title: Text(entry.value),
+                    trailing: entry.key == current ? const Icon(Icons.check) : null,
+                    onTap: () => Navigator.pop(ctx, entry.key),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
     if(context.mounted && selected!=null)onChanged(selected);
   }
   Future<void> _edit(BuildContext context,TraderProfile profile) async {
@@ -61,7 +86,24 @@ class ProfileContent extends StatelessWidget {
   }
   Future<void> _photo(BuildContext context,TraderProfile profile) async {
     final cubit=context.read<ProfileCubit>();
-    final action=await showModalBottomSheet<String>(context:context,builder:(ctx)=>SafeArea(child:Column(mainAxisSize:MainAxisSize.min,children:[ListTile(leading:const Icon(Icons.photo_library_outlined),title:const Text('Choose photo'),onTap:()=>Navigator.pop(ctx,'pick')),if(profile.imagePath!=null)ListTile(leading:const Icon(Icons.delete_outline),title:const Text('Remove photo'),onTap:()=>Navigator.pop(ctx,'remove'))])));
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: AppSpacing.screenPadding,
+          child: ListTileTheme(
+            contentPadding: EdgeInsets.zero,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const ProfileInnerHeader(title: 'Profile photo'),
+              const SizedBox(height: AppSpacing.md),
+              ListTile(leading: const Icon(Icons.photo_library_outlined), title: const Text('Choose photo'), onTap: () => Navigator.pop(ctx, 'pick')),
+              if (profile.imagePath != null)
+                ListTile(leading: const Icon(Icons.delete_outline), title: const Text('Remove photo'), onTap: () => Navigator.pop(ctx, 'remove')),
+            ]),
+          ),
+        ),
+      ),
+    );
     if(cubit.isClosed)return;
     if(action=='pick')await cubit.pickImage();
     if(action=='remove')await cubit.saveProfile(TraderProfile(name:profile.name,email:profile.email,phone:profile.phone));
@@ -104,7 +146,7 @@ class ProfileContent extends StatelessWidget {
         ]),
         _section('Trading & App',[
           _tile(Icons.tune,'Order Preferences','${p.defaultOrderSide.name} · ${p.defaultOrderType.name} · ${p.defaultProductType.name}',()=>_settingsPage(context,'Order Preferences',cubit,(ctx,s)=>[
-            const Padding(padding:EdgeInsets.all(12),child:Text('Saved locally for the future order ticket. No orders can be placed yet.')),
+            const Padding(padding:EdgeInsets.only(bottom: AppSpacing.md),child:Text('Saved locally for the future order ticket. No orders can be placed yet.')),
             _tile(Icons.swap_vert,'Default side',s.defaultOrderSide.name,()=>_choose(ctx,'Default side',{for(final v in DefaultOrderSide.values)v:v.name},s.defaultOrderSide,(v)=>cubit.update((p)=>p.copyWith(defaultOrderSide:v)))),
             _tile(Icons.receipt,'Order type',s.defaultOrderType.name,()=>_choose(ctx,'Order type',{for(final v in DefaultOrderType.values)v:v.name},s.defaultOrderType,(v)=>cubit.update((p)=>p.copyWith(defaultOrderType:v)))),
             _tile(Icons.inventory_2_outlined,'Product type',s.defaultProductType.name,()=>_choose(ctx,'Product type',{for(final v in DefaultProductType.values)v:v.name},s.defaultProductType,(v)=>cubit.update((p)=>p.copyWith(defaultProductType:v))))])),
@@ -148,6 +190,6 @@ class ProfileContent extends StatelessWidget {
         const SizedBox(height:16),OutlinedButton.icon(onPressed:()=>lock.state.enabled?lock.lock():_notice(context,'Local account','There is no server session to log out of. Enable App Lock to secure this device.'),icon:const Icon(Icons.lock_outline),label:const Text('Lock app / local session')),const SizedBox(height:16),const Center(child:Text('Local Trade • Paper trading only')),
       ]);
   }
-  void _settingsPage(BuildContext context,String title,ProfileCubit cubit,List<Widget> Function(BuildContext,AppPreferences) content)=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>BlocProvider.value(value:cubit,child:ProfileSubpage(title: title, child: BlocBuilder<ProfileCubit,ProfileState>(builder:(ctx,state)=>ListView(padding:const EdgeInsets.all(12),children:[if(state.saving)const LinearProgressIndicator(),if(state.error!=null)Padding(padding:const EdgeInsets.all(8),child:Text(state.error!)),...content(ctx,state.preferences)]))))));
+  void _settingsPage(BuildContext context,String title,ProfileCubit cubit,List<Widget> Function(BuildContext,AppPreferences) content)=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>BlocProvider.value(value:cubit,child:ProfileSubpage(title: title, child: BlocBuilder<ProfileCubit,ProfileState>(builder:(ctx,state)=>ListView(padding:const EdgeInsets.only(bottom: AppSpacing.xl),children:[if(state.saving)const LinearProgressIndicator(),if(state.error!=null)Padding(padding:const EdgeInsets.only(bottom: AppSpacing.sm),child:Text(state.error!)),...content(ctx,state.preferences)]))))));
 }
 String _priceLabel(PriceDisplayMode mode)=>switch(mode){PriceDisplayMode.absoluteAndPercent=>'Change + %',PriceDisplayMode.percentOnly=>'Percentage',PriceDisplayMode.absoluteOnly=>'Absolute'};
