@@ -1,3 +1,4 @@
+import 'package:profile/profile.dart';
 import 'package:core_ui/core_ui.dart';
 import 'package:core_data/core_data.dart';
 import 'package:material_ui/material_ui.dart';
@@ -49,16 +50,19 @@ class TradingApp extends StatelessWidget {
           buildWhen: (previous, current) =>
               previous.preferences.privacyMode != current.preferences.privacyMode ||
               previous.preferences.themeMode != current.preferences.themeMode ||
-              previous.preferences.priceDisplayMode !=
-                  current.preferences.priceDisplayMode,
+              previous.preferences.priceDisplayMode != current.preferences.priceDisplayMode ||
+              previous.preferences.accent != current.preferences.accent ||
+              previous.preferences.highContrast != current.preferences.highContrast ||
+              previous.preferences.compactDensity != current.preferences.compactDensity ||
+              previous.preferences.textScale != current.preferences.textScale,
           builder: (context, state) => MarketPriceDisplayScope(
             mode: _marketPriceDisplayMode(state.preferences.priceDisplayMode),
             child: AppNavigationScope(
               navigator: navigator,
               child: MaterialApp.router(
                 title: 'local_trade_demo_app',
-                theme: AppTheme.light,
-                darkTheme: AppTheme.dark,
+                theme: _theme(Brightness.light, state.preferences),
+                darkTheme: _theme(Brightness.dark, state.preferences),
                 themeMode: _flutterThemeMode(state.preferences.themeMode),
                 themeAnimationDuration: AppMotion.medium,
                 routerConfig: router.config(),
@@ -72,7 +76,13 @@ class TradingApp extends StatelessWidget {
                           SnackBar(content: Text(state.errorMessage!)),
                         );
                       },
-                      child: PrivacyModeScope(enabled: state.preferences.privacyMode, child: child ?? const SizedBox.shrink()),
+                      child: MediaQuery(
+                        data: MediaQuery.of(context).copyWith(textScaler: _ScaledTextScaler(MediaQuery.textScalerOf(context), state.preferences.textScale)),
+                        child: PrivacyModeScope(enabled: state.preferences.privacyMode,
+                          child: Listener(onPointerDown: (_) => getIt<AppLockController>().activity(),
+                            onPointerMove: (_) => getIt<AppLockController>().activity(),
+                            onPointerSignal: (_) => getIt<AppLockController>().activity(),
+                            child: AppLockGate(controller: getIt<AppLockController>(), child: child ?? const SizedBox.shrink())))),
                     ),
               ),
             ),
@@ -96,3 +106,14 @@ MarketPriceDisplayMode _marketPriceDisplayMode(PriceDisplayMode mode) =>
       PriceDisplayMode.percentOnly => MarketPriceDisplayMode.percentOnly,
       PriceDisplayMode.absoluteOnly => MarketPriceDisplayMode.absoluteOnly,
     };
+
+ThemeData _theme(Brightness brightness, AppPreferences prefs) => AppTheme.customized(brightness: brightness, accent: switch(prefs.accent) { AppAccent.pulse => null, AppAccent.violet => const Color(0xFF7957D5), AppAccent.amber => const Color(0xFFAD720D) }, highContrast:prefs.highContrast, compact:prefs.compactDensity);
+
+class _ScaledTextScaler extends TextScaler {
+  const _ScaledTextScaler(this.base, this.factor);
+  final TextScaler base; final double factor;
+  @override double scale(double fontSize) => base.scale(fontSize)*factor;
+  @override double get textScaleFactor => base.textScaleFactor*factor;
+  @override bool operator ==(Object other)=>other is _ScaledTextScaler && base==other.base && factor==other.factor;
+  @override int get hashCode=>Object.hash(base,factor);
+}

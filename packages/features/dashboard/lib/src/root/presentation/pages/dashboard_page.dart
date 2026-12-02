@@ -10,8 +10,8 @@ import '../../../market/presentation/bloc/market_event.dart';
 import '../widgets/dashboard_content.dart';
 
 class DashboardPage extends StatelessWidget {
-  const DashboardPage({this.onToggleTheme, super.key});
-  final VoidCallback? onToggleTheme;
+  const DashboardPage({this.onToggleTheme, this.onOrders, this.onPortfolio, super.key});
+  final VoidCallback? onToggleTheme, onOrders, onPortfolio;
 
 
   @override
@@ -28,7 +28,7 @@ class DashboardPage extends StatelessWidget {
                 ..add(const MarketHeatMapStarted(TradeExchange.nse)),
         ),
       ],
-      child: DashboardContent(onToggleTheme: onToggleTheme),
+      child: DashboardContent(onToggleTheme: onToggleTheme, onOrders: onOrders, onPortfolio: onPortfolio),
     );
   }
 }

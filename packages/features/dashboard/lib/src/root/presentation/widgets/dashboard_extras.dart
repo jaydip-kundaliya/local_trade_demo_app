@@ -28,13 +28,15 @@ class _DashboardSessionStatusState extends State<DashboardSessionStatus> {
   @override Widget build(BuildContext context)=>Wrap(spacing:8,runSpacing:4,crossAxisAlignment:WrapCrossAlignment.center,children:[Chip(label:Text('Session: ${demoMarketSession(DateTime.now())}')),const Text('Paper trading • Simulated feed')]);
 }
 class DashboardPortfolioPreview extends StatelessWidget {
-  const DashboardPortfolioPreview({super.key});
-  @override Widget build(BuildContext context)=>AppCard(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const AppSectionHeader(title:'Portfolio Summary'),const Text('Current value'),SensitiveValueText('₹0.00',type:SensitiveValueType.currency,style:Theme.of(context).textTheme.headlineSmall),const SizedBox(height:12),const Row(children:[Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('Invested value'),SensitiveValueText('₹0.00',type:SensitiveValueType.currency)])),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('Total P&L'),SensitiveValueText('₹0.00 (0.00%)',type:SensitiveValueType.currency)]))]),const SizedBox(height:8),const Text('Portfolio module not connected yet.') ]));
+  const DashboardPortfolioPreview({this.onPortfolio,super.key});
+  final VoidCallback? onPortfolio;
+  @override Widget build(BuildContext context)=>AppCard(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const AppSectionHeader(title:'Portfolio Summary'),const Text('Current value'),SensitiveValueText('₹0.00',type:SensitiveValueType.currency,style:Theme.of(context).textTheme.headlineSmall),const SizedBox(height:12),const Row(children:[Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('Invested value'),SensitiveValueText('₹0.00',type:SensitiveValueType.currency)])),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('Total P&L'),SensitiveValueText('₹0.00 (0.00%)',type:SensitiveValueType.currency)]))]),const SizedBox(height:8),const Text('Portfolio module not connected yet.'),if(onPortfolio!=null)TextButton(onPressed:onPortfolio,child:const Text('Open Portfolio')) ]));
 }
 class DashboardQuickActions extends StatelessWidget {
-  const DashboardQuickActions({required this.onSearch,super.key});
+  const DashboardQuickActions({required this.onSearch,this.onOrders,super.key});
+  final VoidCallback? onOrders;
   final VoidCallback onSearch;
-  @override Widget build(BuildContext context)=>AppCard(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const AppSectionHeader(title:'Quick actions'),Wrap(spacing:8,runSpacing:8,children:[ActionChip(avatar:const Icon(Icons.search),label:const Text('Search'),onPressed:onSearch),for(final label in ['Funds','Orders','Positions','Alerts']) Tooltip(message:'$label module not installed',child:Chip(label:Text(label),avatar:const Icon(Icons.lock_outline,size:16)))]) ]));
+  @override Widget build(BuildContext context)=>AppCard(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const AppSectionHeader(title:'Quick actions'),Wrap(spacing:8,runSpacing:8,children:[ActionChip(avatar:const Icon(Icons.search),label:const Text('Search'),onPressed:onSearch),if(onOrders!=null)ActionChip(avatar:const Icon(Icons.receipt_long_outlined),label:const Text('Orders'),onPressed:onOrders),for(final label in ['Funds',if(onOrders==null)'Orders','Positions','Alerts']) Tooltip(message:'$label module not installed',child:Chip(label:Text(label),avatar:const Icon(Icons.lock_outline,size:16)))]) ]));
 }
 List<MarketInstrument> equityQuotes(MarketState state)=>state.allFunds.where((f)=>f.category==MarketCategory.equity && f.exchange==TradeExchange.nse).map((f){final tick=state.livePrices[f.marketKey];return tick==null?f:f.withLivePrice(tick);}).toList();
 class DashboardBreadth extends StatelessWidget {

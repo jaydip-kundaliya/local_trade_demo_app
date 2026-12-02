@@ -99,10 +99,11 @@ class _WatchlistContentState extends State<WatchlistContent> {
   Future<void> notify(WatchlistFund f,double target) async {
     try {
       final preferences = GetIt.instance<AppPreferencesRepository>();
-      if (!(await preferences.getPreferences()).notificationsEnabled) return;
+      final settings = await preferences.getPreferences();
+      if (!settings.notificationsEnabled || !settings.priceAlertNotifications) return;
       final service=GetIt.instance<LocalNotificationService>();
       if(await service.getPermissionStatus()==NotificationPermissionStatus.authorized) {
-        await service.showLocalNotification(LocalNotification(id:f.marketKey.hashCode & 0x7fffffff,title:'Demo price alert',body:'${f.symbol} reached ₹${target.abs().toStringAsFixed(2)}'));
+        await service.showLocalNotification(LocalNotification(id:f.marketKey.hashCode & 0x7fffffff,title:'Demo price alert',body:settings.privacyMode ? 'A demo price alert was triggered.' : '${f.symbol} reached ₹${target.abs().toStringAsFixed(2)}'));
       }
     } catch (_) { /* in-app alert remains visible */ }
   }

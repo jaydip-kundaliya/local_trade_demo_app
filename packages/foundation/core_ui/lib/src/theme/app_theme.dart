@@ -22,6 +22,28 @@ abstract final class AppTheme {
     colorScheme: AppColorScheme.dark,
   );
 
+  static ThemeData customized({required Brightness brightness, Color? accent,
+      bool highContrast = false, bool compact = false}) {
+    final dark = brightness == Brightness.dark;
+    var colors = dark ? darkAppColors : lightAppColors;
+    if (accent != null) {
+      final scheme = ColorScheme.fromSeed(seedColor: accent, brightness: brightness);
+      colors = colors.copyWith(primary: scheme.primary, onPrimary: scheme.onPrimary,
+        primaryContainer: scheme.primaryContainer, onPrimaryContainer: scheme.onPrimaryContainer,
+        selection: scheme.primary, selectionContainer: scheme.primaryContainer);
+    }
+    if (highContrast) {
+      final ink = dark ? const Color(0xFFFFFFFF) : const Color(0xFF101010);
+      colors = colors.copyWith(textPrimary: ink, textSecondary: ink, textTertiary: ink,
+        border: dark ? const Color(0xFFB5C4D8) : const Color(0xFF505050),
+        borderSubtle: dark ? const Color(0xFFB5C4D8) : const Color(0xFF505050),
+        divider: dark ? const Color(0xFFB5C4D8) : const Color(0xFF505050));
+    }
+    return _build(brightness: brightness, colors: colors,
+      colorScheme: AppColorScheme.from(colors, brightness)).copyWith(
+        visualDensity: compact ? VisualDensity.compact : VisualDensity.standard);
+  }
+
   static ThemeData _build({
     required Brightness brightness,
     required AppColors colors,

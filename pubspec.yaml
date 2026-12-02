@@ -46,6 +46,8 @@ dependencies:
     path: packages/features/dashboard
   watchlist:
     path: packages/features/watchlist
+  profile:
+    path: packages/features/profile
   injectable: ^2.5.2
 
 dev_dependencies:

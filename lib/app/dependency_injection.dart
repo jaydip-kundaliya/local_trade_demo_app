@@ -1,3 +1,4 @@
+import 'package:profile/profile.dart';
 import 'package:watchlist/watchlist.dart';
 import 'package:dashboard/dashboard.dart';
 import 'package:core_data/core_data.dart';
@@ -14,6 +15,7 @@ void configureDependencies() {
   registerCoreDataDependencies(getIt);
   registerDashboardDependencies(getIt);
   registerWatchlistDependencies(getIt);
+  registerProfileDependencies(getIt);
   getIt.registerFactory<ThemeBloc>(
     () => ThemeBloc(getIt<AppPreferencesRepository>()),
   );

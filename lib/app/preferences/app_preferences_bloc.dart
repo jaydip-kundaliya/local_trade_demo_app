@@ -167,9 +167,12 @@ final class AppPreferencesBloc
       permission = NotificationPermissionStatus.denied;
     }
     if (permission != NotificationPermissionStatus.authorized) {
-      await _repository.update(
-        (value) => value.copyWith(notificationsEnabled: false),
-      );
+      try {
+        await _repository.update((value) => value.copyWith(notificationsEnabled: false));
+      } catch (_) {
+        emit(AppPreferencesState(preferences: state.preferences, isLoading: false, notificationPermission: permission, errorMessage: 'Could not save notification preference.'));
+        return;
+      }
       emit(
         AppPreferencesState(
           preferences: state.preferences.copyWith(notificationsEnabled: false),

@@ -19,8 +19,8 @@ import 'dashboard_skeleton.dart';
 import 'dashboard_extras.dart';
 
 class DashboardContent extends StatefulWidget {
-  const DashboardContent({this.onToggleTheme, super.key});
-  final VoidCallback? onToggleTheme;
+  const DashboardContent({this.onToggleTheme, this.onOrders, this.onPortfolio, super.key});
+  final VoidCallback? onToggleTheme, onOrders, onPortfolio;
   @override
   State<DashboardContent> createState() => _DashboardContentState();
 }
@@ -86,8 +86,8 @@ class _DashboardContentState extends State<DashboardContent> {
   ])))));
   Widget _section(String section, MarketState state) => switch(section){
     'Indices'=>const DashboardMarketIndices(),
-    'Portfolio'=>const DashboardPortfolioPreview(),
-    'Quick actions'=>DashboardQuickActions(onSearch:_search),
+    'Portfolio'=>DashboardPortfolioPreview(onPortfolio:widget.onPortfolio),
+    'Quick actions'=>DashboardQuickActions(onSearch:_search,onOrders:widget.onOrders),
     'Featured'=>const DashboardBannerCarousel(),
     'Market breadth'=>DashboardBreadth(state:state),
     'Sector performance'=>DashboardSectors(state:state),
