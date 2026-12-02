@@ -42,6 +42,8 @@ dependencies:
     path: packages/foundation/core_data
   core_ui:
     path: packages/foundation/core_ui
+  navigation_contract:
+    path: packages/navigation/navigation_contract
   dashboard:
     path: packages/features/dashboard
   watchlist:
@@ -49,6 +51,8 @@ dependencies:
   profile:
     path: packages/features/profile
   injectable: ^2.5.2
+  search:
+    path: packages/features/search
 
 dev_dependencies:
   auto_route_generator: ^10.6.0

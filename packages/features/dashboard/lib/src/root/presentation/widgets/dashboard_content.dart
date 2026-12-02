@@ -1,3 +1,4 @@
+import 'package:navigation_contract/navigation_contract.dart';
 import 'package:core_ui/core_ui.dart';
 import 'package:core_data/core_data.dart';
 import 'package:material_ui/material_ui.dart';
@@ -19,8 +20,9 @@ import 'dashboard_skeleton.dart';
 import 'dashboard_extras.dart';
 
 class DashboardContent extends StatefulWidget {
-  const DashboardContent({this.onToggleTheme, this.onOrders, this.onPortfolio, super.key});
-  final VoidCallback? onToggleTheme, onOrders, onPortfolio;
+  const DashboardContent({this.onToggleTheme, this.navigator, super.key});
+  final VoidCallback? onToggleTheme;
+  final AppNavigator? navigator;
   @override
   State<DashboardContent> createState() => _DashboardContentState();
 }
@@ -64,9 +66,8 @@ class _DashboardContentState extends State<DashboardContent> {
     showModalBottomSheet<void>(context:context, isScrollControlled:true, builder: (_) => BlocProvider.value(value:bloc,child: DashboardInstrumentPreview(marketKey:key)));
   }
   Future<void> _search() async {
-    final bloc=context.read<MarketBloc>();
-    final selected=await Navigator.of(context).push<(String, TradeExchange)>(MaterialPageRoute<(String, TradeExchange)>(builder:(routeContext)=>BlocProvider.value(value:bloc,child:DashboardSearch(onSelected:(id,exchange)=>Navigator.of(routeContext).pop((id,exchange))))));
-    if(mounted && selected!=null) _openFund(selected.$1,selected.$2);
+    final selected = await widget.navigator?.openSearch();
+    if (mounted && selected is SearchInstrumentResult) _openFund(selected.fundId, selected.exchange);
   }
   Future<void> _customize() async {
     final items=[...order]; final disabled={...hidden};
@@ -86,8 +87,8 @@ class _DashboardContentState extends State<DashboardContent> {
   ])))));
   Widget _section(String section, MarketState state) => switch(section){
     'Indices'=>const DashboardMarketIndices(),
-    'Portfolio'=>DashboardPortfolioPreview(onPortfolio:widget.onPortfolio),
-    'Quick actions'=>DashboardQuickActions(onSearch:_search,onOrders:widget.onOrders),
+    'Portfolio'=>DashboardPortfolioPreview(onPortfolio:widget.navigator?.goToPortfolio),
+    'Quick actions'=>DashboardQuickActions(onSearch:_search,onOrders:widget.navigator?.goToOrders),
     'Featured'=>const DashboardBannerCarousel(),
     'Market breadth'=>DashboardBreadth(state:state),
     'Sector performance'=>DashboardSectors(state:state),

@@ -1,5 +1,5 @@
 import 'package:flutter/widgets.dart';
-import 'app_navigator_impl.dart';
+import 'package:navigation_contract/navigation_contract.dart';
 
 class AppNavigationScope extends InheritedWidget {
   const AppNavigationScope({
@@ -8,9 +8,9 @@ class AppNavigationScope extends InheritedWidget {
     super.key,
   });
 
-  final AppNavigatorImpl navigator;
+  final AppNavigator navigator;
 
-  static AppNavigatorImpl of(BuildContext context) {
+  static AppNavigator of(BuildContext context) {
     final scope = context
         .dependOnInheritedWidgetOfExactType<AppNavigationScope>();
     assert(scope != null, 'No AppNavigationScope found in the widget tree.');

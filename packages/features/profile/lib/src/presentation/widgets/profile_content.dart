@@ -1,3 +1,4 @@
+import 'package:navigation_contract/navigation_contract.dart';
 import 'dart:io';
 import 'package:core_data/core_data.dart';
 import 'package:core_ui/core_ui.dart';
@@ -7,7 +8,6 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:get_it/get_it.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import '../../data/profile_repository.dart';
-import '../../licence/presentation/pages/licence_screen.dart';
 import '../../security/app_lock_controller.dart';
 import '../profile_cubit.dart';
 
@@ -15,7 +15,8 @@ import 'profile_subpage.dart';
 part 'profile_settings_pages.dart';
 
 class ProfileContent extends StatelessWidget {
-  const ProfileContent({required this.onNotificationsChanged,required this.notificationPermissionBlocked});
+  const ProfileContent({required this.onNotificationsChanged,required this.notificationPermissionBlocked, this.navigator});
+  final AppNavigator? navigator;
   final ValueChanged<bool> onNotificationsChanged;
   final bool notificationPermissionBlocked;
   void _page(BuildContext context,String title,Widget body)=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>ProfileSubpage(title: title, child: ListView(padding: const EdgeInsets.only(bottom: AppSpacing.xl), children:[body]))));
@@ -34,7 +35,7 @@ class ProfileContent extends StatelessWidget {
     ]),
   );
 
-  Widget _tile(IconData icon, String name, String subtitle, VoidCallback onTap) =>
+  Widget _tile(IconData icon, String name, String subtitle, VoidCallback? onTap) =>
     Builder(builder: (context) => ListTile(
       leading: Icon(icon, color: context.appColors.textSecondary),
       title: Text(name, style: context.appTextStyles.bodyMedium),
@@ -183,7 +184,7 @@ class ProfileContent extends StatelessWidget {
         _section('Support & Legal',[
           _tile(Icons.help_outline,'Help & Support','FAQs and trading terminology',()=>_page(context,'Help & Support',const _HelpContent())),
           _tile(Icons.bug_report_outlined,'Report an Issue','Create a local report',()=>_page(context,'Report an Issue',const _IssueReport())),
-          _tile(Icons.gavel,'Licence & Regulatory Information','Fictional registration details',()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>const LicenceScreen()))),
+          _tile(Icons.gavel,'Licence & Regulatory Information','Fictional registration details',navigator?.openLicenceInformation),
           _tile(Icons.privacy_tip_outlined,'Privacy Policy','Local data handling',()=>_notice(context,'Privacy Policy','This demo stores profile information, preferences, watchlists and simulated market activity on your device. Profile photos are stored in app-private documents. PIN verification data uses secure local storage. No broker account or real payment is connected. System photo and biometric APIs are used only when requested. OS backup and device settings may affect local storage. Remove the photo in Profile, disable the PIN in App Lock, or clear app data to remove local information. This text describes this local demo, not a published legal policy.')),
           _tile(Icons.article_outlined,'Terms & Conditions','Paper trading terms',()=>_notice(context,'Terms & Conditions','For educational simulation only. Prices, market events, funds and future orders are fictional or simulated. No real brokerage, exchange membership, investment recommendation, or transaction is offered. Do not rely on the simulation to make real investment decisions.')),
         ]),

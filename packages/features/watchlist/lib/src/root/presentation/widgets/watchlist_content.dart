@@ -1,3 +1,4 @@
+import 'package:navigation_contract/navigation_contract.dart';
 import 'dart:convert';
 import 'package:core_data/core_data.dart';
 import 'package:core_ui/core_ui.dart';
@@ -17,7 +18,8 @@ import 'watchlist_market_indices.dart';
 import 'watchlist_skeleton.dart';
 
 class WatchlistContent extends StatefulWidget {
-  const WatchlistContent({super.key});
+  const WatchlistContent({this.navigator, super.key});
+  final AppNavigator? navigator;
   @override State<WatchlistContent> createState() => _WatchlistContentState();
 }
 class _WatchlistContentState extends State<WatchlistContent> {
@@ -75,10 +77,10 @@ class _WatchlistContentState extends State<WatchlistContent> {
   Future<void> search() async {
     final state = bloc.state;
     if(state.watchlists.isEmpty || state.isSaving) return;
-    final result = await Navigator.of(context).push<(String,List<String>)>(MaterialPageRoute(builder:(_)=>_InstrumentPicker(state:state)));
-    if(mounted && result!=null) {
-      final current = bloc.state.watchlists.where((w)=>w.id==result.$1);
-      if(current.isNotEmpty) bloc.add(WatchlistReplaceFunds(result.$1,[...current.first.fundIds,...result.$2]));
+    final result = await widget.navigator?.openSearch(request: SearchRequest(mode: SearchMode.selectInstruments, watchlists: [for (final w in state.watchlists) WatchlistDto(id: w.id, name: w.name, fundIds: w.fundIds, createdAt: DateTime.now(), updatedAt: DateTime.now())], watchlistId: state.selectedWatchlistId));
+    if(mounted && result is SearchSelectionResult) {
+      final current = bloc.state.watchlists.where((w)=>w.id==result.watchlistId);
+      if(current.isNotEmpty) bloc.add(WatchlistReplaceFunds(result.watchlistId,[...current.first.fundIds,...result.fundIds]));
     }
   }
   Future<String?> prompt(String title, String hint, {bool number=false}) async {
@@ -164,14 +166,6 @@ class _WatchlistContentState extends State<WatchlistContent> {
       ]
     ]))));
   });
-}
-class _InstrumentPicker extends StatefulWidget {
- const _InstrumentPicker({required this.state});final WatchlistState state;
- @override State<_InstrumentPicker> createState()=>_InstrumentPickerState();
-}
-class _InstrumentPickerState extends State<_InstrumentPicker>{
- late String target=widget.state.selectedWatchlistId??widget.state.watchlists.first.id;String query='';final chosen=<String>{};
- @override Widget build(BuildContext context){final existing=widget.state.watchlists.firstWhere((w)=>w.id==target).fundIds;final items=widget.state.allFunds.where((f)=>'${f.symbol} ${f.companyName} ${f.category}'.toLowerCase().contains(query)).toList();return Scaffold(appBar:AppBar(title:const Text('Add instruments')),body:Column(children:[Padding(padding:const EdgeInsets.all(16),child:Column(children:[DropdownButton<String>(isExpanded:true,value:target,items:widget.state.watchlists.map((w)=>DropdownMenuItem(value:w.id,child:Text(w.name))).toList(),onChanged:(v){if(v!=null)setState((){target=v;chosen.clear();});}),TextField(decoration:const InputDecoration(hintText:'Search symbol or company',prefixIcon:Icon(Icons.search)),onChanged:(v)=>setState(()=>query=v.trim().toLowerCase()))])),Expanded(child:items.isEmpty?const Center(child:Text('No instruments found')):ListView.builder(itemCount:items.length,itemBuilder:(context,i){final f=items[i];final added=existing.contains(f.id);return CheckboxListTile(title:Text(f.symbol),subtitle:Text('${f.companyName} • ${f.exchange}'),value:added||chosen.contains(f.id),onChanged:added?null:(v)=>setState((){if(v==true){chosen.add(f.id);}else{chosen.remove(f.id);}}));})),SafeArea(child:Padding(padding:const EdgeInsets.all(16),child:FilledButton(onPressed:chosen.isEmpty?null:()=>Navigator.pop(context,(target,chosen.toList())),child:Text('Add ${chosen.length} instruments'))))]));}
 }
 class _Sparkline extends CustomPainter {
  const _Sparkline(this.values,this.color);final List<double> values;final Color color;

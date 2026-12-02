@@ -10,19 +10,74 @@
 
 part of 'app_router.dart';
 
-/// generated route for
-/// [MainShellPage]
+
+/// generated route for [MainShellPage]
 class MainShellRoute extends PageRouteInfo<void> {
   const MainShellRoute({List<PageRouteInfo>? children})
     : super(MainShellRoute.name, initialChildren: children);
-
   static const String name = 'MainShellRoute';
-
-  static PageInfo page = PageInfo(
-    name,
-    builder: (data) {
-      return const MainShellPage();
-    },
-  );
+  static PageInfo page = PageInfo(name, builder: (data) => const MainShellPage());
 }
 
+/// generated route for [DashboardRoutePage]
+class DashboardRoute extends PageRouteInfo<void> {
+  const DashboardRoute({List<PageRouteInfo>? children})
+    : super(DashboardRoute.name, initialChildren: children);
+  static const String name = 'DashboardRoute';
+  static PageInfo page = PageInfo(name, builder: (data) => const DashboardRoutePage());
+}
+
+/// generated route for [WatchlistRoutePage]
+class WatchlistRoute extends PageRouteInfo<void> {
+  const WatchlistRoute({List<PageRouteInfo>? children})
+    : super(WatchlistRoute.name, initialChildren: children);
+  static const String name = 'WatchlistRoute';
+  static PageInfo page = PageInfo(name, builder: (data) => const WatchlistRoutePage());
+}
+
+/// generated route for [OrderBookRoutePage]
+class OrderBookRoute extends PageRouteInfo<void> {
+  const OrderBookRoute({List<PageRouteInfo>? children})
+    : super(OrderBookRoute.name, initialChildren: children);
+  static const String name = 'OrderBookRoute';
+  static PageInfo page = PageInfo(name, builder: (data) => const OrderBookRoutePage());
+}
+
+/// generated route for [PortfolioRoutePage]
+class PortfolioRoute extends PageRouteInfo<void> {
+  const PortfolioRoute({List<PageRouteInfo>? children})
+    : super(PortfolioRoute.name, initialChildren: children);
+  static const String name = 'PortfolioRoute';
+  static PageInfo page = PageInfo(name, builder: (data) => const PortfolioRoutePage());
+}
+
+/// generated route for [ProfileRoutePage]
+class ProfileRoute extends PageRouteInfo<void> {
+  const ProfileRoute({List<PageRouteInfo>? children})
+    : super(ProfileRoute.name, initialChildren: children);
+  static const String name = 'ProfileRoute';
+  static PageInfo page = PageInfo(name, builder: (data) => const ProfileRoutePage());
+}
+
+/// generated route for [SearchRoutePage]
+class SearchRoute extends PageRouteInfo<SearchRouteArgs> {
+  SearchRoute({SearchRequest request = const SearchRequest(), List<PageRouteInfo>? children})
+      : super(SearchRoute.name, args: SearchRouteArgs(request: request), initialChildren: children);
+  static const String name = 'SearchRoute';
+  static PageInfo page = PageInfo(name, builder: (data) {
+    final args = data.argsAs<SearchRouteArgs>(orElse: () => const SearchRouteArgs());
+    return SearchRoutePage(request: args.request);
+  });
+}
+class SearchRouteArgs {
+  const SearchRouteArgs({this.request = const SearchRequest()});
+  final SearchRequest request;
+}
+
+/// generated route for [LicenceRoutePage]
+class LicenceRoute extends PageRouteInfo<void> {
+  const LicenceRoute({List<PageRouteInfo>? children})
+    : super(LicenceRoute.name, initialChildren: children);
+  static const String name = 'LicenceRoute';
+  static PageInfo page = PageInfo(name, builder: (data) => const LicenceRoutePage());
+}

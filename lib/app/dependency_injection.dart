@@ -1,3 +1,4 @@
+import 'package:search/search.dart';
 import 'package:profile/profile.dart';
 import 'package:watchlist/watchlist.dart';
 import 'package:dashboard/dashboard.dart';
@@ -16,6 +17,7 @@ void configureDependencies() {
   registerDashboardDependencies(getIt);
   registerWatchlistDependencies(getIt);
   registerProfileDependencies(getIt);
+  registerSearchDependencies(getIt);
   getIt.registerFactory<ThemeBloc>(
     () => ThemeBloc(getIt<AppPreferencesRepository>()),
   );

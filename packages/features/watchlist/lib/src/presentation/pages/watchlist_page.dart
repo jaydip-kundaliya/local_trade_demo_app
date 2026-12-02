@@ -1,3 +1,4 @@
+import 'package:navigation_contract/navigation_contract.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:get_it/get_it.dart';
@@ -7,7 +8,8 @@ import '../../watchlist/presentation/bloc/watchlist_bloc.dart';
 import '../../watchlist/presentation/bloc/watchlist_event.dart';
 
 class WatchlistPage extends StatelessWidget {
-  const WatchlistPage({super.key});
+  const WatchlistPage({this.navigator, super.key});
+  final AppNavigator? navigator;
 
 
   @override
@@ -15,7 +17,7 @@ class WatchlistPage extends StatelessWidget {
     return BlocProvider(
       create: (_) =>
           GetIt.instance<WatchlistBloc>()..add(const WatchlistStarted()),
-      child: const WatchlistContent(),
+      child: WatchlistContent(navigator: navigator),
     );
   }
 }

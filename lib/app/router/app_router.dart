@@ -1,9 +1,21 @@
 import 'package:auto_route/auto_route.dart';
+import 'package:navigation_contract/navigation_contract.dart';
 import '../shell/main_shell_page.dart';
+import 'route_pages.dart';
 part 'app_router.gr.dart';
 
 @AutoRouterConfig()
 class AppRouter extends RootStackRouter {
   @override
-  List<AutoRoute> get routes => [AutoRoute(page: MainShellRoute.page, path: '/', initial: true)];
+  List<AutoRoute> get routes => [
+    AutoRoute(page: MainShellRoute.page, path: '/', initial: true, children: [
+      AutoRoute(page: DashboardRoute.page, path: 'dashboard', initial: true),
+      AutoRoute(page: WatchlistRoute.page, path: 'watchlist'),
+      AutoRoute(page: OrderBookRoute.page, path: 'orders'),
+      AutoRoute(page: PortfolioRoute.page, path: 'portfolio'),
+      AutoRoute(page: ProfileRoute.page, path: 'profile'),
+    ]),
+    AutoRoute(page: SearchRoute.page, path: '/search'),
+    AutoRoute(page: LicenceRoute.page, path: '/licence'),
+  ];
 }

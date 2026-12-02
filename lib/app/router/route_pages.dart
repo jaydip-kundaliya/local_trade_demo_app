@@ -1,0 +1,61 @@
+import 'package:auto_route/auto_route.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:core_data/core_data.dart';
+import 'package:dashboard/dashboard.dart';
+import 'package:watchlist/watchlist.dart';
+import 'package:profile/profile.dart';
+import 'package:search/search.dart';
+import 'package:navigation_contract/navigation_contract.dart';
+import '../navigation/app_navigation_scope.dart';
+import '../preferences/app_preferences_bloc.dart';
+
+@RoutePage(name: 'DashboardRoute')
+class DashboardRoutePage extends StatelessWidget {
+  const DashboardRoutePage({super.key});
+  @override Widget build(BuildContext context) => DashboardPage(
+    navigator: AppNavigationScope.of(context),
+    onToggleTheme: () => context.read<AppPreferencesBloc>().add(
+      AppThemeModeChanged(Theme.of(context).brightness == Brightness.dark
+          ? AppThemeMode.light : AppThemeMode.dark)),
+  );
+}
+@RoutePage(name: 'WatchlistRoute')
+class WatchlistRoutePage extends StatelessWidget {
+  const WatchlistRoutePage({super.key});
+  @override Widget build(BuildContext context) => WatchlistPage(navigator: AppNavigationScope.of(context));
+}
+@RoutePage(name: 'OrderBookRoute')
+class OrderBookRoutePage extends StatelessWidget {
+  const OrderBookRoutePage({super.key});
+  @override Widget build(BuildContext context) => const Scaffold(body: Center(child: Text('Orders')));
+}
+@RoutePage(name: 'PortfolioRoute')
+class PortfolioRoutePage extends StatelessWidget {
+  const PortfolioRoutePage({super.key});
+  @override Widget build(BuildContext context) => const Scaffold(body: Center(child: Text('Portfolio')));
+}
+@RoutePage(name: 'ProfileRoute')
+class ProfileRoutePage extends StatelessWidget {
+  const ProfileRoutePage({super.key});
+  @override Widget build(BuildContext context) {
+    final state = context.watch<AppPreferencesBloc>().state;
+    return ProfilePage(
+      navigator: AppNavigationScope.of(context),
+      onNotificationsChanged: (v) => context.read<AppPreferencesBloc>().add(AppNotificationsChanged(v)),
+      notificationPermissionBlocked: state.notificationPermission != NotificationPermissionStatus.authorized,
+    );
+  }
+}
+@RoutePage(name: 'SearchRoute')
+class SearchRoutePage extends StatelessWidget {
+  const SearchRoutePage({this.request = const SearchRequest()});
+  final SearchRequest request;
+  @override Widget build(BuildContext context) => SearchScreen(request: request, navigator: AppNavigationScope.of(context));
+}
+
+@RoutePage(name: 'LicenceRoute')
+class LicenceRoutePage extends StatelessWidget {
+  const LicenceRoutePage({super.key});
+  @override Widget build(BuildContext context) => const LicenceScreen();
+}

@@ -1,9 +1,32 @@
 import 'package:auto_route/auto_route.dart';
+import 'package:navigation_contract/navigation_contract.dart';
+import '../router/app_router.dart';
 
-final class AppNavigatorImpl {
-  AppNavigatorImpl(this.router);
-  final StackRouter router;
-  Future<T?> push<T extends Object?>(PageRouteInfo route) => router.push<T>(route);
-  Future<void> navigate(PageRouteInfo route) async { await router.navigate(route); }
-  Future<bool> pop<T extends Object?>([T? result]) => router.maybePop(result);
+final class AppNavigatorImpl implements AppNavigator {
+  AppNavigatorImpl(this._router);
+  final StackRouter _router;
+
+  @override void goToDashboard() => _openTab(const DashboardRoute());
+  @override void goToWatchlist() => _openTab(const WatchlistRoute());
+  @override void goToOrders() => _openTab(const OrderBookRoute());
+  @override void goToPortfolio() => _openTab(const PortfolioRoute());
+  @override void goToProfile() => _openTab(const ProfileRoute());
+
+  @override
+  Future<SearchResult?> openSearch({SearchRequest request = const SearchRequest()}) =>
+      _router.push<SearchResult>(SearchRoute(request: request));
+
+  @override
+  Future<void> openLicenceInformation() async {
+    await _router.push<void>(const LicenceRoute());
+  }
+
+  @override
+  Future<void> pop([SearchResult? result]) async {
+    await _router.maybePop<SearchResult>(result);
+  }
+
+  void _openTab(PageRouteInfo route) {
+    _router.navigate(MainShellRoute(children: [route]));
+  }
 }
