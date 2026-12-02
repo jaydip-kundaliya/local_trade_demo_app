@@ -1,0 +1,69 @@
+import 'dart:async';
+import 'package:core_data/core_data.dart';
+import 'package:core_ui/core_ui.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:get_it/get_it.dart';
+import '../../../market/domain/entities/market_category.dart';
+import '../../../market/domain/entities/market_instrument.dart';
+import '../../../market/presentation/bloc/market_bloc.dart';
+import '../../../market/presentation/bloc/market_state.dart';
+
+String demoMarketSession(DateTime utc) {
+  final ist = utc.toUtc().add(const Duration(hours:5,minutes:30));
+  if (ist.weekday >= DateTime.saturday) return 'Holiday / weekend';
+  final minute = ist.hour * 60 + ist.minute;
+  if (minute >= 540 && minute < 555) return 'Pre-open';
+  if (minute >= 555 && minute < 930) return 'Open';
+  return 'Closed';
+}
+class DashboardSessionStatus extends StatefulWidget {
+  const DashboardSessionStatus({super.key});
+  @override State<DashboardSessionStatus> createState()=>_DashboardSessionStatusState();
+}
+class _DashboardSessionStatusState extends State<DashboardSessionStatus> {
+  Timer? timer;
+  @override void initState(){super.initState();timer=Timer.periodic(const Duration(seconds:30),(_){if(mounted)setState((){});});}
+  @override void dispose(){timer?.cancel();super.dispose();}
+  @override Widget build(BuildContext context)=>Wrap(spacing:8,runSpacing:4,crossAxisAlignment:WrapCrossAlignment.center,children:[Chip(label:Text('Session: ${demoMarketSession(DateTime.now())}')),const Text('Paper trading • Simulated feed')]);
+}
+class DashboardPortfolioPreview extends StatelessWidget {
+  const DashboardPortfolioPreview({super.key});
+  @override Widget build(BuildContext context)=>AppCard(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const AppSectionHeader(title:'Portfolio Summary'),const Text('Current value'),SensitiveValueText('₹0.00',type:SensitiveValueType.currency,style:Theme.of(context).textTheme.headlineSmall),const SizedBox(height:12),const Row(children:[Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('Invested value'),SensitiveValueText('₹0.00',type:SensitiveValueType.currency)])),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('Total P&L'),SensitiveValueText('₹0.00 (0.00%)',type:SensitiveValueType.currency)]))]),const SizedBox(height:8),const Text('Portfolio module not connected yet.') ]));
+}
+class DashboardQuickActions extends StatelessWidget {
+  const DashboardQuickActions({required this.onSearch,super.key});
+  final VoidCallback onSearch;
+  @override Widget build(BuildContext context)=>AppCard(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const AppSectionHeader(title:'Quick actions'),Wrap(spacing:8,runSpacing:8,children:[ActionChip(avatar:const Icon(Icons.search),label:const Text('Search'),onPressed:onSearch),for(final label in ['Funds','Orders','Positions','Alerts']) Tooltip(message:'$label module not installed',child:Chip(label:Text(label),avatar:const Icon(Icons.lock_outline,size:16)))]) ]));
+}
+List<MarketInstrument> equityQuotes(MarketState state)=>state.allFunds.where((f)=>f.category==MarketCategory.equity && f.exchange==TradeExchange.nse).map((f){final tick=state.livePrices[f.marketKey];return tick==null?f:f.withLivePrice(tick);}).toList();
+class DashboardBreadth extends StatelessWidget {
+  const DashboardBreadth({required this.state,super.key}); final MarketState state;
+  @override Widget build(BuildContext context){final funds=equityQuotes(state);final up=funds.where((x)=>x.change>0).length;final down=funds.where((x)=>x.change<0).length;final flat=funds.length-up-down;return AppCard(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const AppSectionHeader(title:'Market breadth',subtitle:'NSE demo equity universe'),if(funds.isEmpty) const Text('No quotes available') else ...[Row(children:[if(up>0)Expanded(flex:up,child:Container(height:8,color:context.appColors.positiveStrong)),if(flat>0)Expanded(flex:flat,child:Container(height:8,color:context.appColors.textTertiary)),if(down>0)Expanded(flex:down,child:Container(height:8,color:Theme.of(context).colorScheme.error))]),const SizedBox(height:12),Wrap(spacing:16,children:[Text('$up Advancing'),Text('$down Declining'),Text('$flat Unchanged')])]]));}
+}
+String sectorOf(String symbol)=>switch(symbol){'HDFCBANK'||'ICICIBANK'||'SBIN'||'AXISBANK'=>'Banking','TCS'||'INFY'=>'IT','RELIANCE'=>'Energy','ITC'=>'Consumer','LT'=>'Industrials','BHARTIARTL'=>'Telecom',_=>'Other'};
+class DashboardSectors extends StatelessWidget {
+  const DashboardSectors({required this.state,super.key}); final MarketState state;
+  @override Widget build(BuildContext context){final groups=<String,List<double>>{};for(final f in equityQuotes(state)){groups.putIfAbsent(sectorOf(f.symbol),()=>[]).add(f.changePercent);}final rows=groups.entries.map((e)=>MapEntry(e.key,e.value.reduce((a,b)=>a+b)/e.value.length)).toList()..sort((a,b)=>b.value.compareTo(a.value));return AppCard(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const AppSectionHeader(title:'Sector performance',subtitle:'Equal-weight return of sample stocks'),if(rows.isEmpty)const Text('No sector data'),for(final r in rows)Padding(padding:const EdgeInsets.symmetric(vertical:6),child:Row(children:[Expanded(child:Text(r.key)),Text('${r.value>=0?'+':''}${r.value.toStringAsFixed(2)}%',style:TextStyle(color:r.value>=0?context.appColors.positiveStrong:Theme.of(context).colorScheme.error))]))]));}
+}
+class DashboardOverview extends StatefulWidget {
+  const DashboardOverview({super.key}); @override State<DashboardOverview> createState()=>_DashboardOverviewState();
+}
+class _DashboardOverviewState extends State<DashboardOverview>{
+  late Future<List<FundDto>> data;
+  @override void initState(){super.initState();data=GetIt.instance<TradingLocalApi>().getFunds();}
+  @override Widget build(BuildContext context)=>AppCard(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const AppSectionHeader(title:'Market overview',subtitle:'Local historical sample'),FutureBuilder<List<FundDto>>(future:data,builder:(context,snapshot){if(snapshot.hasError)return TextButton(onPressed:()=>setState(()=>data=GetIt.instance<TradingLocalApi>().getFunds()),child:const Text('Retry market overview'));if(!snapshot.hasData)return const LinearProgressIndicator();final funds=snapshot.data!.where((f)=>f.category.toLowerCase()=='equity').toList();if(funds.isEmpty)return const Text('No equity data');return BlocBuilder<MarketBloc,MarketState>(builder:(context,state){final quotes={for(final f in equityQuotes(state)) f.id:f};final highs=<String>[],lows=<String>[];for(final f in funds){final candles=f.dailyCandles;if(candles.isEmpty)continue;final ltp=quotes[f.id]?.ltp??f.ltp;final high=candles.map((c)=>c.high).reduce((a,b)=>a>b?a:b);final low=candles.map((c)=>c.low).reduce((a,b)=>a<b?a:b);if(ltp>=high)highs.add(f.symbol);if(ltp<=low)lows.add(f.symbol);}final active=[...funds]..sort((a,b)=>b.volume.compareTo(a.volume));return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('3-month sample highs: ${highs.isEmpty?'None':highs.join(', ')}'),Text('3-month sample lows: ${lows.isEmpty?'None':lows.join(', ')}'),const SizedBox(height:8),const Text('Highest sample volume'),for(final f in active.take(3))ListTile(dense:true,contentPadding:EdgeInsets.zero,title:Text(f.symbol),trailing:Text('${f.volume}')),const Text('52-week history and live volume breakouts are unavailable in the source dataset.')]);});})]));
+}
+class DashboardRecent extends StatelessWidget{
+  const DashboardRecent({required this.keys,required this.state,required this.onTap,super.key});final List<String> keys;final MarketState state;final void Function(String,TradeExchange) onTap;
+  @override Widget build(BuildContext context){final map={for(final f in state.allFunds)f.marketKey:f};return AppCard(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const AppSectionHeader(title:'Recently viewed'),if(keys.isEmpty)const Text('Viewed instruments will appear here.'),for(final key in keys)if(map[key]!=null)ListTile(contentPadding:EdgeInsets.zero,title:Text(map[key]!.symbol),subtitle:Text(map[key]!.exchange.code),trailing:const Icon(Icons.chevron_right),onTap:()=>onTap(map[key]!.id,map[key]!.exchange))]));}
+}
+class DashboardSearch extends StatefulWidget{
+  const DashboardSearch({required this.onSelected,super.key});final void Function(String,TradeExchange) onSelected;
+  @override State<DashboardSearch> createState()=>_DashboardSearchState();
+}
+class _DashboardSearchState extends State<DashboardSearch>{String query='';@override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Search instruments')),body:Column(children:[Padding(padding:const EdgeInsets.all(16),child:TextField(autofocus:true,decoration:const InputDecoration(hintText:'Symbol or company',prefixIcon:Icon(Icons.search)),onChanged:(s)=>setState(()=>query=s.trim().toLowerCase()))),Expanded(child:BlocBuilder<MarketBloc,MarketState>(builder:(context,state){final items=state.allFunds.where((f)=>'${f.symbol} ${f.companyName}'.toLowerCase().contains(query)).toList();if(items.isEmpty)return const Center(child:Text('No instruments found'));return ListView.builder(itemCount:items.length,itemBuilder:(context,i){final f=items[i];return ListTile(title:Text(f.symbol),subtitle:Text('${f.companyName} • ${f.exchange.code}'),trailing:Text((state.livePrices[f.marketKey]?.ltp??f.ltp).toStringAsFixed(2)),onTap:()=>widget.onSelected(f.id,f.exchange));});}))]));}
+class DashboardInstrumentPreview extends StatelessWidget{
+  const DashboardInstrumentPreview({required this.marketKey,super.key});final String marketKey;
+  @override Widget build(BuildContext context)=>SafeArea(child:Padding(padding:const EdgeInsets.all(24),child:BlocBuilder<MarketBloc,MarketState>(builder:(context,state){final matches=state.allFunds.where((f)=>f.marketKey==marketKey);if(matches.isEmpty)return const Text('Instrument unavailable');final f=matches.first;final tick=state.livePrices[f.marketKey];return Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[Text(f.symbol,style:Theme.of(context).textTheme.headlineSmall),Text('${f.companyName} • ${f.exchange.code}'),const SizedBox(height:12),Text('₹${(tick?.ltp??f.ltp).toStringAsFixed(2)}',style:Theme.of(context).textTheme.headlineMedium),Text('${(tick?.changePercent??f.changePercent).toStringAsFixed(2)}%'),const SizedBox(height:12),Text('Previous close: ${f.previousClose.toStringAsFixed(2)}'),Text('Sample volume: ${f.volume}'),const SizedBox(height:12),const Text('Dashboard preview only. Full Fund Details and trading modules will be added separately.'),TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Close'))]);})));
+}

@@ -1,13 +1,15 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:local_trade_demo_app/app/shell/main_shell_page.dart';
-
+import 'package:dashboard/src/root/presentation/widgets/dashboard_extras.dart';
 void main() {
-  testWidgets('Counter increments', (tester) async {
-    await tester.pumpWidget(const MaterialApp(home: MainShellPage()));
-    expect(find.text('0'), findsOneWidget);
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
-    expect(find.text('1'), findsOneWidget);
+  test('demo market clock uses India time', () {
+    expect(demoMarketSession(DateTime.utc(2026,12,2,3,30)), 'Pre-open');
+    expect(demoMarketSession(DateTime.utc(2026,12,2,3,45)), 'Open');
+    expect(demoMarketSession(DateTime.utc(2026,12,2,10)), 'Closed');
+    expect(demoMarketSession(DateTime.utc(2026,12,5,5)), 'Holiday / weekend');
+  });
+  test('sector mapping includes source symbols', () {
+    expect(sectorOf('TCS'), 'IT');
+    expect(sectorOf('HDFCBANK'), 'Banking');
+    expect(sectorOf('UNKNOWN'), 'Other');
   });
 }

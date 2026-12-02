@@ -1,3 +1,4 @@
+import 'package:dashboard/dashboard.dart';
 import 'package:core_data/core_data.dart';
 import 'package:core_data/dependency_injection.dart';
 import 'package:get_it/get_it.dart';
@@ -10,6 +11,7 @@ final getIt = GetIt.instance;
 void configureDependencies() {
   if (getIt.isRegistered<TradingLocalApi>()) return;
   registerCoreDataDependencies(getIt);
+  registerDashboardDependencies(getIt);
   getIt.registerFactory<ThemeBloc>(
     () => ThemeBloc(getIt<AppPreferencesRepository>()),
   );
