@@ -1,4 +1,5 @@
 import 'package:auto_route/auto_route.dart';
+import 'package:core_data/core_data.dart';
 import 'package:navigation_contract/navigation_contract.dart';
 import '../shell/main_shell_page.dart';
 import 'route_pages.dart';
@@ -15,6 +16,7 @@ class AppRouter extends RootStackRouter {
       AutoRoute(page: PortfolioRoute.page, path: 'portfolio'),
       AutoRoute(page: ProfileRoute.page, path: 'profile'),
     ]),
+    AutoRoute(page: OrderEntryRoute.page, path: '/order-entry'),
     AutoRoute(page: SearchRoute.page, path: '/search'),
     AutoRoute(page: LicenceRoute.page, path: '/licence'),
   ];

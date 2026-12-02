@@ -1,4 +1,5 @@
 import 'package:auto_route/auto_route.dart';
+import 'package:core_data/core_data.dart';
 import 'package:navigation_contract/navigation_contract.dart';
 import '../router/app_router.dart';
 
@@ -15,6 +16,13 @@ final class AppNavigatorImpl implements AppNavigator {
   @override
   Future<SearchResult?> openSearch({SearchRequest request = const SearchRequest()}) =>
       _router.push<SearchResult>(SearchRoute(request: request));
+
+  @override
+  Future<void> openOrders({required String fundId, required TradeExchange exchange, TradeSide? side}) async {
+    await _router.push<void>(OrderEntryRoute(fundId: fundId, exchange: exchange, side: side));
+  }
+  @override
+  Future<void> openOrderBook() async => goToOrders();
 
   @override
   Future<void> openLicenceInformation() async {

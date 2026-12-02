@@ -81,3 +81,18 @@ class LicenceRoute extends PageRouteInfo<void> {
   static const String name = 'LicenceRoute';
   static PageInfo page = PageInfo(name, builder: (data) => const LicenceRoutePage());
 }
+
+class OrderEntryRoute extends PageRouteInfo<OrderEntryRouteArgs> {
+  OrderEntryRoute({required String fundId, required TradeExchange exchange, TradeSide? side, List<PageRouteInfo>? children}) : super(OrderEntryRoute.name, args: OrderEntryRouteArgs(fundId: fundId, exchange: exchange, side: side), initialChildren: children);
+  static const String name = 'OrderEntryRoute';
+  static PageInfo page = PageInfo(name, builder: (data) {
+    final args = data.argsAs<OrderEntryRouteArgs>();
+    return OrderEntryRoutePage(fundId: args.fundId, exchange: args.exchange, side: args.side);
+  });
+}
+class OrderEntryRouteArgs {
+  const OrderEntryRouteArgs({required this.fundId, required this.exchange, this.side});
+  final String fundId;
+  final TradeExchange exchange;
+  final TradeSide? side;
+}

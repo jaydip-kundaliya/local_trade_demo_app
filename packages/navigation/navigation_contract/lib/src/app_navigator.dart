@@ -1,5 +1,7 @@
 import 'package:core_data/core_data.dart';
 
+enum TradeSide { buy, sell }
+
 enum SearchMode { browse, selectInstruments }
 
 class SearchRequest {
@@ -31,6 +33,8 @@ abstract interface class AppNavigator {
   void goToPortfolio();
   void goToProfile();
   Future<SearchResult?> openSearch({SearchRequest request = const SearchRequest()});
+  Future<void> openOrders({required String fundId, required TradeExchange exchange, TradeSide? side});
+  Future<void> openOrderBook();
   Future<void> openLicenceInformation();
   Future<void> pop([SearchResult? result]);
 }

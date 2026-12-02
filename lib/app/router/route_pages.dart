@@ -6,6 +6,7 @@ import 'package:dashboard/dashboard.dart';
 import 'package:watchlist/watchlist.dart';
 import 'package:profile/profile.dart';
 import 'package:search/search.dart';
+import 'package:orders/orders.dart';
 import 'package:navigation_contract/navigation_contract.dart';
 import '../navigation/app_navigation_scope.dart';
 import '../preferences/app_preferences_bloc.dart';
@@ -28,7 +29,7 @@ class WatchlistRoutePage extends StatelessWidget {
 @RoutePage(name: 'OrderBookRoute')
 class OrderBookRoutePage extends StatelessWidget {
   const OrderBookRoutePage({super.key});
-  @override Widget build(BuildContext context) => const Scaffold(body: Center(child: Text('Orders')));
+  @override Widget build(BuildContext context) => OrderActivityPage(navigator: AppNavigationScope.of(context));
 }
 @RoutePage(name: 'PortfolioRoute')
 class PortfolioRoutePage extends StatelessWidget {
@@ -58,4 +59,13 @@ class SearchRoutePage extends StatelessWidget {
 class LicenceRoutePage extends StatelessWidget {
   const LicenceRoutePage({super.key});
   @override Widget build(BuildContext context) => const LicenceScreen();
+}
+
+@RoutePage(name: 'OrderEntryRoute')
+class OrderEntryRoutePage extends StatelessWidget {
+  const OrderEntryRoutePage({required this.fundId, required this.exchange, this.side, super.key});
+  final String fundId;
+  final TradeExchange exchange;
+  final TradeSide? side;
+  @override Widget build(BuildContext context) => OrdersScreen(fundId: fundId, exchange: exchange, side: side, navigator: AppNavigationScope.of(context));
 }

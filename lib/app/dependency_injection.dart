@@ -1,4 +1,5 @@
 import 'package:search/search.dart';
+import 'package:orders/dependency_injection.dart';
 import 'package:profile/profile.dart';
 import 'package:watchlist/watchlist.dart';
 import 'package:dashboard/dashboard.dart';
@@ -14,6 +15,13 @@ final getIt = GetIt.instance;
 void configureDependencies() {
   if (getIt.isRegistered<TradingLocalApi>()) return;
   registerCoreDataDependencies(getIt);
+  if (!getIt.isRegistered<OrderBookLocalApi>()) getIt.registerLazySingleton<OrderBookLocalApi>(() => OrderBookLocalApiImpl(getIt<KeyValueStorage>()));
+  if (!getIt.isRegistered<OrderStore>()) getIt.registerLazySingleton<OrderStore>(() => OrderStore(getIt<OrderBookLocalApi>()));
+  if (!getIt.isRegistered<AccountFundsLocalApi>()) getIt.registerLazySingleton<AccountFundsLocalApi>(() => AccountFundsLocalApiImpl(getIt<KeyValueStorage>(), orders: getIt<OrderStore>()));
+  if (!getIt.isRegistered<PositionService>()) getIt.registerLazySingleton<PositionService>(() => PositionServiceImpl(getIt<OrderStore>(), getIt<TradingLocalApi>()));
+  if (!getIt.isRegistered<OrderExecutionEngine>()) getIt.registerLazySingleton<OrderExecutionEngine>(() => OrderExecutionEngine(getIt<OrderStore>(), getIt<LivePriceStreamManager>(), getIt<TradingLocalApi>(), getIt<PositionService>(), accountFunds: getIt<AccountFundsLocalApi>()));
+  if (!getIt.isRegistered<TradingNotificationCoordinator>()) getIt.registerLazySingleton<TradingNotificationCoordinator>(() => TradingNotificationCoordinator(getIt<LocalNotificationService>(), getIt<AppPreferencesRepository>(), getIt<OrderStore>()));
+  registerOrdersDependencies(getIt);
   registerDashboardDependencies(getIt);
   registerWatchlistDependencies(getIt);
   registerProfileDependencies(getIt);

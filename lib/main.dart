@@ -9,5 +9,7 @@ Future<void> main() async {
   await AppTypography.initialize();
   configureDependencies();
   await getIt<LocalNotificationService>().initialize();
+  await getIt<TradingNotificationCoordinator>().start();
+  await getIt<OrderExecutionEngine>().start();
   runApp(TradingApp());
 }

@@ -53,6 +53,8 @@ dependencies:
   injectable: ^2.5.2
   search:
     path: packages/features/search
+  orders:
+    path: packages/features/orders
 
 dev_dependencies:
   auto_route_generator: ^10.6.0
