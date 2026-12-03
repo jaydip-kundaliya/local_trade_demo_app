@@ -2,7 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fund/src/fund_details/domain/entities/price_candle.dart';
 
 void main() {
-  final start = DateTime(2026, 8, 23, 10);
+  final start = DateTime.utc(2026, 8, 23, 4, 30);
 
   PriceCandle candle({
     required int open,
@@ -102,7 +102,7 @@ void main() {
   });
 
   test('daily bucket updates the same candle across minute ticks', () {
-    final day = DateTime(2026, 8, 21, 9, 15);
+    final day = DateTime.utc(2026, 8, 21, 3, 45);
     var historical = <PriceCandle>[];
     var active = candle(open: 10000, high: 10100, low: 9900, close: 10050, at: day);
     for (var i = 0; i < 120; i++) {
@@ -117,7 +117,7 @@ void main() {
       active = update.active;
     }
     expect(historical, isEmpty);
-    expect(active.startedAt, DateTime(2026, 8, 21, 9, 15));
+    expect(active.startedAt, day);
     expect(active.openMinor, 10000);
     expect(active.closeMinor, 10169);
     expect(active.highMinor, 10169);
@@ -131,15 +131,15 @@ void main() {
         high: 10200,
         low: 9900,
         close: 10100,
-        at: DateTime(2026, 8, 21, 9, 15),
+        at: DateTime.utc(2026, 8, 21, 3, 45),
       ),
       ltpMinor: 10400,
-      timestamp: DateTime(2026, 8, 24, 10, 15),
+      timestamp: DateTime.utc(2026, 8, 24, 4, 45),
       bucket: CandleBucket.day,
     );
     expect(update.historical, hasLength(1));
     expect(update.historical.single.closeMinor, 10100);
-    expect(update.active.startedAt, DateTime(2026, 8, 24));
+    expect(update.active.startedAt, DateTime.utc(2026, 8, 23, 18, 30));
     expect(update.active.openMinor, 10400);
   });
 }

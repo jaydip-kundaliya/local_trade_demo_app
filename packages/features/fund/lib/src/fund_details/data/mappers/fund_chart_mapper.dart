@@ -13,6 +13,7 @@ abstract final class FundChartMapper {
         high: dto.high,
         low: dto.low,
         close: dto.close,
+        volume: dto.volume,
       ),
   ];
 

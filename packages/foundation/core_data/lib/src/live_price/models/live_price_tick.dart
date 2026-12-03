@@ -12,6 +12,7 @@ class LivePriceTick {
     required this.direction,
     required this.timestamp,
     required this.sequence,
+    this.tradeQuantity = 0,
   });
 
   factory LivePriceTick.fromMessage(
@@ -60,6 +61,7 @@ class LivePriceTick {
   final LivePriceDirection direction;
   final DateTime timestamp;
   final int sequence;
+  final int tradeQuantity;
 
   double get ltp => ltpMinor / 100;
   double get previousLtp => previousLtpMinor / 100;
@@ -103,5 +105,13 @@ class LivePriceTick {
     direction: direction,
     timestamp: timestamp,
     sequence: sequence,
+    tradeQuantity: tradeQuantity,
+  );
+
+  LivePriceTick withTradeQuantity(int quantity) => LivePriceTick(
+    instrumentId: instrumentId, symbol: symbol, ltpMinor: ltpMinor,
+    previousLtpMinor: previousLtpMinor, previousCloseMinor: previousCloseMinor,
+    changeMinor: changeMinor, changePercent: changePercent, direction: direction,
+    timestamp: timestamp, sequence: sequence, tradeQuantity: quantity,
   );
 }

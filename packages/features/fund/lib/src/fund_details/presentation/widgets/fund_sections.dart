@@ -36,7 +36,7 @@ class FundLoadedSections extends StatelessWidget {
     final fund = state.fund!;
     return SliverMainAxisGroup(
       slivers: [
-        PinnedHeaderSliver(
+        SliverToBoxAdapter(
           child: ColoredBox(
             key: const Key('fund-instrument-sticky-header'),
             color: context.appColors.surface,
@@ -51,7 +51,7 @@ class FundLoadedSections extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const SizedBox(height: AppSpacing.lg),
-                const _SectionCard(child: FundLiveChart()),
+                _SectionCard(child: FundLiveChart(onBuy: onBuy, onSell: onSell)),
                 const SizedBox(height: AppSpacing.lg),
                 _SectionCard(child: _LiveMarketDepth(fund: fund)),
                 const SizedBox(height: AppSpacing.lg),

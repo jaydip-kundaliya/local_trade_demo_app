@@ -1,20 +1,29 @@
 import 'package:core_data/core_data.dart';
 
 import '../../../domain/entities/price_candle.dart';
+import '../../../domain/entities/advanced_chart.dart';
 
 enum FundChartStatus { initial, loading, loaded, error }
 
 enum FundChartPeriod {
   oneDay,
+  oneWeek,
   oneMonth,
-  threeMonths;
+  threeMonths,
+  sixMonths,
+  oneYear,
+  all;
 
   bool get isIntraday => this == FundChartPeriod.oneDay;
 
   int get dailyHistoricalLookback => switch (this) {
     FundChartPeriod.oneDay => 0,
+    FundChartPeriod.oneWeek => 5,
     FundChartPeriod.oneMonth => 21,
-    FundChartPeriod.threeMonths => 90,
+    FundChartPeriod.threeMonths => 63,
+    FundChartPeriod.sixMonths => 126,
+    FundChartPeriod.oneYear => 252,
+    FundChartPeriod.all => 1000000,
   };
 }
 
@@ -77,22 +86,20 @@ class FundChartState {
   final String? errorMessage;
   final String symbol;
 
-  List<PriceCandle> get visibleHistorical {
-    if (period == FundChartPeriod.oneDay) return minuteHistorical;
-    final all = dailyHistorical;
-    final lookback = period.dailyHistoricalLookback;
-    if (all.length <= lookback) return all;
-    return all.sublist(all.length - lookback);
-  }
+  List<PriceCandle> get visibleHistorical => _periodHistorical.sublist(_historicalStart);
 
-  PriceCandle? get visibleActive =>
-      period.isIntraday ? minuteActive : dailyActive;
+  PriceCandle? get visibleActive => period.isIntraday ? minuteActive : dailyActive;
 
   int get _historicalStart {
-    if (period.isIntraday) return 0;
-    final lookback = period.dailyHistoricalLookback;
-    final length = dailyHistorical.length;
-    return length > lookback ? length - lookback : 0;
+    final historical = _periodHistorical;
+    final active = visibleActive;
+    final count = historical.length + (active == null ? 0 : 1);
+    if (!period.isIntraday) {
+      final start = AdvancedChart.dailyVisibleStart(count, period.dailyHistoricalLookback);
+      return start.clamp(0, historical.length).toInt();
+    }
+    final all = [...historical, if (active != null) active];
+    return AdvancedChart.intradayVisibleStart(all).clamp(0, historical.length).toInt();
   }
 
   List<PriceCandle> get _periodHistorical =>

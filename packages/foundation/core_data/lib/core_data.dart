@@ -21,6 +21,7 @@ export 'src/preferences/repositories/app_preferences_repository.dart';
 export 'src/storage/flutter_secure_storage_impl.dart';
 export 'src/storage/secure_storage.dart';
 export 'src/trading/api/trading_local_api.dart';
+export 'src/trading/api/mock_chart_history.dart';
 export 'src/trading/exceptions/trading_data_exception.dart';
 export 'src/trading/models/fund_dto.dart';
 export 'src/trading/models/fund_exchange_listing_dto.dart';

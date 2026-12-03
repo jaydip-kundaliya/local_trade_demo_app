@@ -13,6 +13,10 @@ class FundChartSnapshot {
     required this.latestLtpMinor,
     required this.previousCloseMinor,
     required this.tickSizeMinor,
+    this.expiryDate,
+    this.openingPriceMinor,
+    this.lotSize = 1,
+    this.sessionVolume = 0,
   });
 
   final String fundId;
@@ -24,6 +28,10 @@ class FundChartSnapshot {
   final int latestLtpMinor;
   final int previousCloseMinor;
   final int tickSizeMinor;
+  final DateTime? expiryDate;
+  final int? openingPriceMinor;
+  final int lotSize;
+  final int sessionVolume;
 
   String get marketKey =>
       MarketInstrumentKey(fundId: fundId, exchange: exchange).value;

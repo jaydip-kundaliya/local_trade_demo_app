@@ -195,13 +195,18 @@ class LivePriceStreamManager with WidgetsBindingObserver {
           }
           final prior = _latest[tick.instrumentId];
           if (prior != null && (prior.sequence >= tick.sequence || tick.timestamp.isBefore(prior.timestamp))) continue;
+          var tradeQuantity = 0;
           if (fund != null && fund.availableExchanges.contains(seed.exchange)) {
             final resolved = _resolvedFunds.putIfAbsent(tick.instrumentId, () => fund.forExchange(seed.exchange));
             final snapshot = _simulation.advance(resolved, tick, _snapshots[tick.instrumentId]);
-            if (snapshot != null) _snapshots[tick.instrumentId] = snapshot;
+            if (snapshot != null) {
+              _snapshots[tick.instrumentId] = snapshot;
+              if (snapshot.sequence == tick.sequence) tradeQuantity = snapshot.tradeQuantity;
+            }
           }
-          _latest[tick.instrumentId] = tick;
-          normalized.add(tick);
+          final enriched = tick.withTradeQuantity(tradeQuantity);
+          _latest[tick.instrumentId] = enriched;
+          normalized.add(enriched);
         }
       }
       for (final lease in _leases.values.toList(growable: false)) {

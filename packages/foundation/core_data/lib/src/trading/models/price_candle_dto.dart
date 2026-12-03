@@ -7,6 +7,7 @@ class PriceCandleDto {
     required this.high,
     required this.low,
     required this.close,
+    this.volume = 0,
   });
 
   factory PriceCandleDto.fromJson(Map<String, dynamic> json) => PriceCandleDto(
@@ -15,6 +16,7 @@ class PriceCandleDto {
     high: JsonValueReader.number(json, 'high'),
     low: JsonValueReader.number(json, 'low'),
     close: JsonValueReader.number(json, 'close'),
+    volume: JsonValueReader.nullableInteger(json, 'volume') ?? 0,
   );
 
   static List<PriceCandleDto> listFrom(
@@ -35,4 +37,5 @@ class PriceCandleDto {
   final double high;
   final double low;
   final double close;
+  final int volume;
 }
