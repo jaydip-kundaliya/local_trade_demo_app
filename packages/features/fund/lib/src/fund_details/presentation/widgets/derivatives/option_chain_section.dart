@@ -2,6 +2,8 @@ import 'package:core_data/core_data.dart';
 import 'package:core_ui/core_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:get_it/get_it.dart';
+import '../../../domain/entities/derivative_analytics.dart';
 
 import '../../../domain/entities/fund_details.dart';
 import '../../../domain/entities/option_chain.dart';
@@ -10,6 +12,7 @@ import '../../bloc/fund_details_state.dart';
 import '../../bloc/option_chain/option_chain_bloc.dart';
 import '../../bloc/option_chain/option_chain_state.dart';
 import '../fund_format.dart';
+import 'derivative_analytics_panel.dart';
 
 class FutureContractDetails extends StatelessWidget {
   const FutureContractDetails({required this.fund, super.key});
@@ -46,6 +49,7 @@ class FutureContractDetails extends StatelessWidget {
                   liveUpdateId: chain.underlyingTick?.sequence,
                 ),
                 _kv(context, 'Expiry', FundFormat.date(fund.expiryDate)),
+                if (fund.expiryDate != null) _kv(context, 'Time to expiry', _expiryRemaining(fund.expiryDate!)),
                 _kv(context, 'Lot Size', FundFormat.integer(fund.lotSize)),
                 _kv(
                   context,
@@ -140,6 +144,7 @@ class OptionContractDetails extends StatelessWidget {
                   sensitive: true,
                 ),
                 _kv(context, 'Expiry', FundFormat.date(fund.expiryDate)),
+                if (fund.expiryDate != null) _kv(context, 'Time to expiry', _expiryRemaining(fund.expiryDate!)),
                 _kv(context, 'Lot Size', FundFormat.integer(fund.lotSize)),
                 _kv(
                   context,
@@ -254,7 +259,12 @@ class _CollapsedDerivativesState extends State<_CollapsedDerivatives> {
         ),
         if (_expanded) ...[
           const SizedBox(height: AppSpacing.md),
+          if (state.availableExpiries.length > 1)
+            AppDropdown<DateTime>(label: 'Expiry', initialValue: state.selectedExpiry,
+              items: [for(final expiry in state.availableExpiries) DropdownMenuItem(value: expiry, child: Text(FundFormat.expiryChip(expiry)))],
+              onChanged: (value) { if(value != null) context.read<OptionChainBloc>().add(OptionChainExpiryChanged(value)); }),
           OptionChainTable(onOpenFund: widget.onOpenFund),
+          DerivativeAnalyticsPanel(onOpenFund: widget.onOpenFund),
         ],
       ],
     );
@@ -347,6 +357,7 @@ class OptionChainSection extends StatelessWidget {
             ),
             const SizedBox(height: AppSpacing.sm),
             OptionChainTable(onOpenFund: onOpenFund),
+            DerivativeAnalyticsPanel(onOpenFund: onOpenFund),
           ],
         );
       },
@@ -579,7 +590,7 @@ class _OptionChainRowView extends StatelessWidget {
     int flex,
     TextAlign align,
   ) {
-    if (contract?.openInterest == null) {
+    if (contract == null) {
       return Expanded(
         flex: flex,
         child: Text(
@@ -591,11 +602,14 @@ class _OptionChainRowView extends StatelessWidget {
     }
     return Expanded(
       flex: flex,
-      child: SensitiveValueText(
-        FundFormat.compact(contract!.openInterest!),
-        type: SensitiveValueType.quantity,
-        textAlign: align,
-        style: context.appTextStyles.tableCell,
+      child: BlocSelector<OptionChainBloc, OptionChainState, int?>(
+        selector: (_) => GetIt.I<LivePriceStreamManager>().marketSnapshotFor(contract.marketKey)?.openInterest ?? contract.openInterest,
+        builder: (context, oi) => SensitiveValueText(
+          oi == null ? '—' : FundFormat.compact(oi),
+          type: SensitiveValueType.quantity,
+          textAlign: align,
+          style: context.appTextStyles.tableCell,
+        ),
       ),
     );
   }
@@ -704,3 +718,8 @@ Widget _kv(
     ],
   ),
 );
+
+String _expiryRemaining(DateTime expiry) {
+  final remaining = DerivativeAnalytics.expiryInstant(expiry).difference(DateTime.now().toUtc());
+  return remaining.isNegative || remaining == Duration.zero ? 'Expired' : '${remaining.inDays}d ${remaining.inHours % 24}h ${remaining.inMinutes % 60}m';
+}

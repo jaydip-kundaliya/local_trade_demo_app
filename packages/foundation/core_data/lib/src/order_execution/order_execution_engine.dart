@@ -198,6 +198,10 @@ class OrderExecutionEngine {
           .firstOrNull;
       if (order == null || !_isActive(order.status)) return 0;
       final now = DateTime.now();
+      if (DemoMarketRules.contractExpired(_funds[order.fundId]?.expiryDate, now)) {
+        await _orders.cancel(order.id, reason: 'Contract expired');
+        return 0;
+      }
       if (_accountFunds != null && _dayExpired(order, now)) {
         await _orders.cancel(order.id, reason: 'Session expired');
         return 0;
@@ -384,7 +388,9 @@ class OrderExecutionEngine {
   Future<void> _expireDayOrders() async {
     if (_accountFunds == null) return;
     for (final order in _activeOrders()) {
-      if (order.validity.toUpperCase() == 'IOC') {
+      if (DemoMarketRules.contractExpired(_funds[order.fundId]?.expiryDate, DateTime.now())) {
+        await _orders.cancel(order.id, reason: 'Contract expired');
+      } else if (order.validity.toUpperCase() == 'IOC') {
         await _orders.cancel(order.id, reason: 'IOC remainder expired');
       } else if (_dayExpired(order, DateTime.now())) {
         await _orders.cancel(order.id, reason: 'Session expired');
