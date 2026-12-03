@@ -35,8 +35,40 @@ dependencies:
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
+  auto_route: ^11.1.0
+  flutter_bloc: ^9.1.1
+  get_it: ^9.3.0
+  core_data:
+    path: packages/foundation/core_data
+  core_ui:
+    path: packages/foundation/core_ui
+  navigation_contract:
+    path: packages/navigation/navigation_contract
+  dashboard:
+    path: packages/features/dashboard
+  watchlist:
+    path: packages/features/watchlist
+  profile:
+    path: packages/features/profile
+  injectable: ^3.0.0
+  fund:
+    path: packages/features/fund
+  account_funds:
+    path: packages/features/account_funds
+  portfolio:
+    path: packages/features/portfolio
+  reports:
+    path: packages/features/reports
+  orderbook:
+    path: packages/features/orderbook
+  orders:
+    path: packages/features/orders
+  search:
+    path: packages/features/search
 
 dev_dependencies:
+  auto_route_generator: ^10.6.0
+  build_runner: ^2.15.1
   flutter_test:
     sdk: flutter
 

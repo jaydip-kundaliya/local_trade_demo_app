@@ -1,0 +1,24 @@
+name: core_ui
+description: Shared lightweight UI foundations and components.
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  core_data:
+    path: ../core_data
+  get_it: ^9.3.0
+  material_ui: ^1.1.0
+
+  google_fonts: ^6.3.2
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+
+flutter:
+  assets:
+    - assets/fonts/

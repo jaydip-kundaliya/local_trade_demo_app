@@ -1,30 +1,15 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
-
-import 'package:local_trade_demo_app/main.dart';
-
+import 'package:dashboard/src/root/presentation/widgets/dashboard_extras.dart';
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
-
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
-
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
-
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+  test('demo market clock uses India time', () {
+    expect(demoMarketSession(DateTime.utc(2026,12,2,3,30)), 'Pre-open');
+    expect(demoMarketSession(DateTime.utc(2026,12,2,3,45)), 'Open');
+    expect(demoMarketSession(DateTime.utc(2026,12,2,10)), 'Closed');
+    expect(demoMarketSession(DateTime.utc(2026,12,5,5)), 'Holiday / weekend');
+  });
+  test('sector mapping includes source symbols', () {
+    expect(sectorOf('TCS'), 'IT');
+    expect(sectorOf('HDFCBANK'), 'Banking');
+    expect(sectorOf('UNKNOWN'), 'Other');
   });
 }
