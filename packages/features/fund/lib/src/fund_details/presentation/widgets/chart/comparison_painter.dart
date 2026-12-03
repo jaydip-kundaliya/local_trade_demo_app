@@ -11,7 +11,8 @@ class _ComparisonPainter extends CustomPainter {
     final plot=Rect.fromLTWH(0,6,size.width-52,size.height-12);
     final data=values.expand((v)=>v).whereType<double>().where((v)=>v.isFinite);
     var lo=data.fold<double>(0,math.min), hi=data.fold<double>(0,math.max);
-    if(hi==lo){lo-=1;hi+=1;}
+    if(hi-lo<0.5){final center=(hi+lo)/2;lo=center-.25;hi=center+.25;}
+    final padding=(hi-lo)*.1;lo-=padding;hi+=padding;
     final count=values.first.length;
     double x(int i)=>AdvancedChart.candleCenter(i,count,plot.width);
     double y(double v)=>plot.top+(hi-v)/(hi-lo)*plot.height;

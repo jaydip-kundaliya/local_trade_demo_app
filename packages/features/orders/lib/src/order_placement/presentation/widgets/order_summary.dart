@@ -243,6 +243,7 @@ class _LiveSummaryRow extends StatelessWidget {
                 context.appColors.textPrimary,
             builder: (color) => SensitiveValueText(
               FinancialFormatter.price(quote.ltp),
+              isMasked: false,
               type: SensitiveValueType.currency,
               style: context.appTextStyles.tableValue.copyWith(color: color),
             ),
@@ -265,7 +266,6 @@ const _sensitiveLabels = <String>{
   'Quantity',
   'Limit Price',
   'Trigger Price',
-  'LTP',
 };
 
 class _CommittedFundingSummary extends StatefulWidget {

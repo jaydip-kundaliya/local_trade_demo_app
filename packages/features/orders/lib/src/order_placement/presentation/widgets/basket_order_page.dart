@@ -244,7 +244,7 @@ class _BasketOrderPageState extends State<BasketOrderPage> {
           for (final leg in basket.legs) AppCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('${_instruments[leg.id]?.symbol ?? leg.fundId} · ${leg.exchange.name.toUpperCase()}'),
             Text('${leg.side.name.toUpperCase()} · ${leg.product.name} · ${leg.orderType.name}'),
-            if (_instruments[leg.id] != null) SensitiveValueText(FinancialFormatter.price(_instruments[leg.id]!.ltp), type: SensitiveValueType.currency),
+            if (_instruments[leg.id] != null) SensitiveValueText(FinancialFormatter.price(_instruments[leg.id]!.ltp), isMasked: false, type: SensitiveValueType.currency),
             if (_orders['order_${basket.requestId(leg)}'] != null) SensitiveValueText('${_orders['order_${basket.requestId(leg)}']!.filledQuantity}/${_orders['order_${basket.requestId(leg)}']!.quantity} filled', type: SensitiveValueType.quantity),
             SensitiveValueText('${leg.quantity}', type: SensitiveValueType.quantity),
             if (leg.limitPrice != null) SensitiveValueText(FinancialFormatter.price(leg.limitPrice!), type: SensitiveValueType.currency),

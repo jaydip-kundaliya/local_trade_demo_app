@@ -46,16 +46,15 @@ final class FundChartRepositoryImpl implements FundChartRepository {
       } catch (_) {
         ObservedChartHistory.instance.recordingFailed = true;
       }
-      bool observedIncluded(PriceCandleDto c) =>
-        DemoMarketRules.regularSession(c.startedAt) &&
+      bool observedIncluded(PriceCandleDto c, {bool daily = false}) =>
         !DemoMarketRules.contractUnavailable(resolved.instrumentType, expiry, c.startedAt) &&
-        !c.startedAt.isAfter(now);
+        (daily ? !ChartMarketClock.sessionDate(c.startedAt).isAfter(ChartMarketClock.sessionDate(now)) : !c.startedAt.isAfter(now));
       final minutes = ObservedChartHistory.merge(
         history.minutes.where((c) => included(c, minute: true)),
         (observed?.minutes ?? const <PriceCandleDto>[]).where(observedIncluded), daily: false);
       final days = ObservedChartHistory.merge(
         history.daily.where((c) => included(c, minute: false)),
-        (observed?.daily ?? const <PriceCandleDto>[]).where(observedIncluded), daily: true);
+        (observed?.daily ?? const <PriceCandleDto>[]).where((c) => observedIncluded(c, daily: true)), daily: true);
       return FundChartSnapshot(
         fundId: resolved.id,
         exchange: exchange,

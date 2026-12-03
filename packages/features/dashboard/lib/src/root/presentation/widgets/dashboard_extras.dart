@@ -10,23 +10,23 @@ import '../../../market/domain/entities/market_instrument.dart';
 import '../../../market/presentation/bloc/market_bloc.dart';
 import '../../../market/presentation/bloc/market_state.dart';
 
-String demoMarketSession(DateTime utc) {
-  final ist = utc.toUtc().add(const Duration(hours:5,minutes:30));
-  if (ist.weekday >= DateTime.saturday) return 'Holiday / weekend';
-  final minute = ist.hour * 60 + ist.minute;
-  if (minute >= 540 && minute < 555) return 'Pre-open';
-  if (minute >= 555 && minute < 930) return 'Open';
-  return 'Closed';
-}
+String demoMarketSession(DateTime utc) => DemoMarketRules.sessionLabel(utc);
 class DashboardSessionStatus extends StatefulWidget {
   const DashboardSessionStatus({super.key});
   @override State<DashboardSessionStatus> createState()=>_DashboardSessionStatusState();
 }
 class _DashboardSessionStatusState extends State<DashboardSessionStatus> {
   Timer? timer;
-  @override void initState(){super.initState();timer=Timer.periodic(const Duration(seconds:30),(_){if(mounted)setState((){});});}
+  String _label = demoMarketSession(DateTime.now());
+  @override void initState(){super.initState();timer=Timer.periodic(const Duration(seconds:1),(_){
+    final next = demoMarketSession(DateTime.now());
+    if (mounted && next != _label) setState(() => _label = next);
+  });}
   @override void dispose(){timer?.cancel();super.dispose();}
-  @override Widget build(BuildContext context)=>Wrap(spacing:8,runSpacing:4,crossAxisAlignment:WrapCrossAlignment.center,children:[Chip(label:Text('Session: ${demoMarketSession(DateTime.now())}')),const Text('Paper trading • Simulated feed')]);
+  @override Widget build(BuildContext context)=>Wrap(spacing:8,runSpacing:4,crossAxisAlignment:WrapCrossAlignment.center,children:[ValueListenableBuilder<DemoSessionMode>(valueListenable: DemoMarketRules.sessionMode, builder: (context, mode, _) => PopupMenuButton<DemoSessionMode>(onSelected: (value) async {
+    try { await ObservedChartHistory.instance.setSessionMode(value); }
+    catch (_) { if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Session changed but could not be saved.'))); }
+  }, itemBuilder: (_) => [for (final value in DemoSessionMode.values) CheckedPopupMenuItem(value: value, checked: value == mode, child: Text(switch (value) { DemoSessionMode.automatic => 'Automatic (IST schedule)', DemoSessionMode.open => 'Open simulated market', DemoSessionMode.closed => 'Close simulated market' }))], child: Chip(label: Text('Session: ${demoMarketSession(DateTime.now())} ▾')))),const Text('Paper trading • Simulated feed')]);
 }
 class DashboardPortfolioPreview extends StatefulWidget {
   const DashboardPortfolioPreview({this.onPortfolio,super.key});

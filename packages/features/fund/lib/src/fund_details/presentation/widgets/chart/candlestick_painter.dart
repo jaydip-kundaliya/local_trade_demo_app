@@ -88,7 +88,7 @@ class _CandlestickPainter extends CustomPainter {
         }
       }
     }
-    final padding = math.max(1.0, (maxP - minP).abs() * 0.06);
+    final padding = math.max(1.0, math.max((maxP - minP).abs() * 0.10, ((maxP + minP) * .0025 - (maxP - minP)) / 2));
     minP = minP - padding.round();
     maxP = maxP + padding.round();
     final range = math.max(1, maxP - minP).toDouble();

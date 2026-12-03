@@ -52,6 +52,29 @@ class LivePriceStreamManager with WidgetsBindingObserver {
   int _lastSequence = -1;
   bool _observingLifecycle = false;
   bool _streamerPaused = false;
+  bool _background = false;
+  Timer? _sessionTimer;
+  Future<void>? _restoreFuture;
+  final Map<String, List<double>> _recent = {};
+  List<double> recentPrices(String key) => List.unmodifiable(_recent[key] ?? const <double>[]);
+
+  Future<void> restoreQuotes() => _restoreFuture ??= _restore();
+  Future<void> _restore() async {
+    if (_catalogue == null) return;
+    try {
+      DemoMarketRules.sessionMode.value = await ObservedChartHistory.instance.readSessionMode();
+      for (final tick in await ObservedChartHistory.instance.restoreQuotes()) {
+        if (tick.timestamp.isAfter(DateTime.now())) continue;
+        _latest.putIfAbsent(tick.instrumentId, () => tick);
+        final points = await ObservedChartHistory.instance.recentCloses(tick.instrumentId);
+        _recent[tick.instrumentId] = points.isEmpty ? [tick.ltp] : points;
+      }
+    } catch (error, stack) {
+      AppErrorReporter.report('market.restoreQuotes', error, stack);
+    }
+  }
+
+  void _syncSession() => _setStreamerPaused(_background || (_catalogue != null && !DemoMarketRules.isOpen(DateTime.now())));
 
   Map<String, LivePriceTick> get latestByInstrumentId =>
       Map<String, LivePriceTick>.unmodifiable(_latest);
@@ -62,6 +85,10 @@ class LivePriceStreamManager with WidgetsBindingObserver {
     _ensureConnected();
     final lease = _Lease(++_nextConsumerId, this);
     _leases[lease.id] = lease;
+    if (_catalogue != null) {
+      _sessionTimer ??= Timer.periodic(const Duration(seconds: 1), (_) => _syncSession());
+      _syncSession();
+    }
     unawaited(
       lease.update(instruments).catchError((
         Object error,
@@ -82,10 +109,11 @@ class LivePriceStreamManager with WidgetsBindingObserver {
       WidgetsBinding.instance.addObserver(this);
       _observingLifecycle = true;
       final lifecycleState = WidgetsBinding.instance.lifecycleState;
-      if (lifecycleState != null &&
-          lifecycleState != AppLifecycleState.resumed) {
-        _setStreamerPaused(true);
+      _background = lifecycleState != null && lifecycleState != AppLifecycleState.resumed;
+      if (_catalogue != null) {
+        DemoMarketRules.sessionMode.addListener(_syncSession);
       }
+      _syncSession();
     }
     _nativeSubscription = _platform.batches.listen(
       _handleNativeBatch,
@@ -108,6 +136,7 @@ class LivePriceStreamManager with WidgetsBindingObserver {
   ) => _serialize(() async {
     if (lease.disposed) return;
     await _ensureCatalogue();
+    await restoreQuotes();
     if (lease.disposed) return;
     final next = <String, LiveInstrumentSeed>{};
     for (final seed in instruments) {
@@ -161,7 +190,16 @@ class LivePriceStreamManager with WidgetsBindingObserver {
       final count = _referenceCounts[id] ?? 0;
       _referenceCounts[id] = count + 1;
       if (count == 0) {
-        final seed = next[id]!;
+        var seed = next[id]!;
+        final saved = _latest[id];
+        if (saved != null && saved.previousCloseMinor == seed.previousCloseMinor &&
+            saved.ltpMinor % seed.tickSizeMinor == 0 && seed.acceptsCircuitPrice(saved.ltpMinor)) {
+          seed = LiveInstrumentSeed(marketKey: seed.marketKey, fundId: seed.fundId,
+            exchange: seed.exchange, assetType: seed.assetType, symbol: seed.symbol,
+            ltpMinor: saved.ltpMinor, previousCloseMinor: seed.previousCloseMinor,
+            tickSizeMinor: seed.tickSizeMinor, lowerCircuitMinor: seed.lowerCircuitMinor,
+            upperCircuitMinor: seed.upperCircuitMinor);
+        }
         _activeSeeds[id] = seed;
         nativeSubscribe.add(seed);
       }
@@ -188,6 +226,10 @@ class LivePriceStreamManager with WidgetsBindingObserver {
     lease.disposed = true;
     lease.seeds = const {};
     _leases.remove(lease.id);
+    if (_leases.isEmpty) {
+      _sessionTimer?.cancel();
+      _sessionTimer = null;
+    }
     try {
       if (nativeUnsubscribe.isNotEmpty) await _platform.unsubscribe(nativeUnsubscribe);
     } finally {
@@ -206,6 +248,7 @@ class LivePriceStreamManager with WidgetsBindingObserver {
 
   void _handleNativeBatch(Object? raw) {
     try {
+      if (_background || (_catalogue != null && !DemoMarketRules.isOpen(DateTime.now()))) return;
       final batch = LivePriceBatch.fromMessage(raw);
       if (batch.sequence <= _lastSequence) return;
       _lastSequence = batch.sequence;
@@ -239,6 +282,9 @@ class LivePriceStreamManager with WidgetsBindingObserver {
           }
           final enriched = tick.withTradeQuantity(tradeQuantity);
           _latest[tick.instrumentId] = enriched;
+          final prices = _recent.putIfAbsent(tick.instrumentId, () => <double>[]);
+          prices.add(enriched.ltp);
+          if (prices.length > 60) prices.removeAt(0);
           normalized.add(enriched);
         }
       }
@@ -286,7 +332,8 @@ class LivePriceStreamManager with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _setStreamerPaused(state != AppLifecycleState.resumed);
+    _background = state != AppLifecycleState.resumed;
+    _syncSession();
   }
 
   void _setStreamerPaused(bool paused) {

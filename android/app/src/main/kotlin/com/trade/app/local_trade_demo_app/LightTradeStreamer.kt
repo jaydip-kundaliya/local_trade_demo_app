@@ -22,6 +22,7 @@ class LightTradeStreamer(messenger: BinaryMessenger, private val random: Random 
         var previousLtpMinor: Long, val previousCloseMinor: Long, val tickSizeMinor: Long,
         val lowerCircuitMinor: Long? = null, val upperCircuitMinor: Long? = null,
         var lastUpdatedAt: Long = 0L, var sequence: Long = 0L,
+        var regime: Int = 0, var regimeRemaining: Int = 0,
     )
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -119,11 +120,16 @@ class LightTradeStreamer(messenger: BinaryMessenger, private val random: Random 
         for (id in ids.take(updateCount)) {
             val state = sessionStates[id] ?: continue
             val previous = state.currentLtpMinor
+            if (state.regimeRemaining <= 0) {
+                state.regime = random.nextInt(3) - 1
+                state.regimeRemaining = 12 + random.nextInt(49)
+            }
+            state.regimeRemaining--
             val roll = random.nextInt(100)
-            val maxTicks = if (state.assetType == "index" || state.assetType == "marketIndex") 4 else 8
+            val maxTicks = if (state.assetType == "index" || state.assetType == "marketIndex") 3 else 5
             val requestedDelta = state.tickSizeMinor * (1 + random.nextInt(maxTicks))
-            val delta = minOf(requestedDelta, max(state.tickSizeMinor, (previous / 200L / state.tickSizeMinor) * state.tickSizeMinor))
-            val proposed = when { roll < 15 -> previous; roll < 58 -> previous + delta; else -> max(state.tickSizeMinor, previous - delta) }
+            val delta = minOf(requestedDelta, max(state.tickSizeMinor, (previous / 1000L / state.tickSizeMinor) * state.tickSizeMinor))
+            val proposed = when { roll < 15 -> previous; roll < 58 + state.regime * 12 -> previous + delta; else -> max(state.tickSizeMinor, previous - delta) }
             val lower = state.lowerCircuitMinor
             val upper = state.upperCircuitMinor
             val next = if (lower != null && upper != null) proposed.coerceIn(lower, upper) else proposed

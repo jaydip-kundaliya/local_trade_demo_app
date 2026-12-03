@@ -15,6 +15,7 @@ class _OhlcHeader extends StatelessWidget {
         SensitiveValueText(
           value,
           type: SensitiveValueType.currency,
+          isMasked: false,
           maskedValue: '$label ${PrivacyMask.number}',
           style: context.appTextStyles.financialCaption,
         ),

@@ -374,17 +374,17 @@ class _LiveChartBodyState extends State<_LiveChartBody> {
     }
     _period = state.period;
     final colors = context.appColors;
-    final private = PrivacyModeScope.of(context);
+    final hidePersonalTrades = PrivacyModeScope.of(context);
     final candles = _series(state);
     final requestedStart = state.period.isIntraday
         ? AdvancedChart.intradayVisibleStart(candles)
         : AdvancedChart.dailyVisibleStart(candles.length, state.period.dailyHistoricalLookback);
     final historicalStart = _indicator==ChartIndicator.macd
-        ? (_fitIndicator && !private && candles.length>_macdSlow+_macdSignal-2 ? math.max(requestedStart,_macdSlow+_macdSignal-2) : requestedStart) : AdvancedChart.visibleStart(
+        ? (_fitIndicator && candles.length>_macdSlow+_macdSignal-2 ? math.max(requestedStart,_macdSlow+_macdSignal-2) : requestedStart) : AdvancedChart.visibleStart(
       requestedStart: requestedStart,
       candleCount: candles.length,
       indicator: _indicator,
-      fitIndicator: _fitIndicator && !private,
+      fitIndicator: _fitIndicator,
       period: _indicatorPeriod,
     );
     int? locate(DateTime? time) {
@@ -418,7 +418,7 @@ class _LiveChartBodyState extends State<_LiveChartBody> {
       interval:_interval, extraSma:_extraSma, extraEma:_extraEma, macdFast:_macdFast, macdSlow:_macdSlow, macdSignal:_macdSignal, drawings:List.unmodifiable(_drawings),
       showVolume: _volume,
       drawing: _drawing,
-      markers: !_markers ? const [] : [for(final order in _orders)
+      markers: (!_markers || hidePersonalTrades) ? const [] : [for(final order in _orders)
         if(order.fundId==state.fundId && order.exchange.toUpperCase()==state.exchange.code)
           for(final fill in order.executionFills) (time:fill.executedAt, buy:order.side.toUpperCase()=='BUY', price:(fill.price*100).round())],
       latestLtpMinor: state.latestLtpMinor,
@@ -427,7 +427,7 @@ class _LiveChartBodyState extends State<_LiveChartBody> {
       pan: _pan,
       zoom: _zoom,
       inspectedIndex: _inspectedIndex,
-      private: private,
+      private: false,
       isIntraday: state.period.isIntraday,
       up: colors.priceUp,
       down: colors.priceDown,
@@ -581,7 +581,7 @@ class _LiveChartBodyState extends State<_LiveChartBody> {
             onSelected:(v)=>_changed(() { if(v==0){_macdFast=12;_macdSlow=26;_macdSignal=9;} else if(v==1){_macdFast=6;_macdSlow=13;_macdSignal=5;} else {_macdFast=19;_macdSlow=39;_macdSignal=9;} }),
             itemBuilder:(_)=>const [PopupMenuItem(value:0,child:Text('12 / 26 / 9')),PopupMenuItem(value:1,child:Text('6 / 13 / 5')),PopupMenuItem(value:2,child:Text('19 / 39 / 9'))],
             child:Padding(padding:const EdgeInsets.all(8),child:Text('MACD $_macdFast/$_macdSlow/$_macdSignal'))),
-          if(!PrivacyModeScope.of(context)) ...[
+          ...[
             TextButton(onPressed:_loadingComparison?null:_chooseComparison,child:Text(_loadingComparison?'Loading…':'Compare (${_comparisons.length})')),
             if(widget.expanded) ...[
               TextButton(onPressed:()=>setState(()=>_firstAnchor=_anchor),child:Text(_firstAnchor==null?'Set first anchor':'First anchor set')),
@@ -598,13 +598,13 @@ class _LiveChartBodyState extends State<_LiveChartBody> {
           valueListenable: _ohlc,
           builder: (context, candle, _) => _OhlcHeader(
             candle: candle,
-            private: PrivacyModeScope.of(context),
+            private: false,
           ),
         ),
         const SizedBox(height: AppSpacing.sm),
         SizedBox(
           height: (widget.expanded ? (MediaQuery.sizeOf(context).height * .65).clamp(240.0, 650.0).toDouble() : 300.0) +
-              (!PrivacyModeScope.of(context) && (_indicator == ChartIndicator.rsi || _indicator == ChartIndicator.macd) ? 130.0 : 0.0),
+              ((_indicator == ChartIndicator.rsi || _indicator == ChartIndicator.macd) ? 130.0 : 0.0),
           width: double.infinity,
           child: LayoutBuilder(builder: (context, constraints) {
             _chartWidth = math.max(1.0, constraints.maxWidth - 52);
@@ -677,7 +677,7 @@ class _LiveChartBodyState extends State<_LiveChartBody> {
               child: Text(message, style: context.appTextStyles.financialCaption),
             );
           }),
-        if(_comparisons.isNotEmpty && !PrivacyModeScope.of(context))
+        if(_comparisons.isNotEmpty)
           ValueListenableBuilder<_ChartPaintFrame?>(valueListenable:_paint,builder:(context,frame,_) {
             if(frame==null || frame.private || frame.length==0)return const SizedBox.shrink();
             final viewport=ChartViewport.forSeries(length:frame.length,zoom:frame.zoom,followLive:frame.followLive,pan:frame.pan);

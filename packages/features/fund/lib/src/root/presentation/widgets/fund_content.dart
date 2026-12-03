@@ -19,7 +19,6 @@ class FundContent extends StatelessWidget {
     required this.onOpenFund,
     required this.onViewRelated,
     this.scrollController,
-    this.showDragHandle = false,
     super.key,
   });
   final VoidCallback onViewRelated;
@@ -27,7 +26,6 @@ class FundContent extends StatelessWidget {
   final VoidCallback onSell;
   final void Function(String fundId, TradeExchange exchange) onOpenFund;
   final ScrollController? scrollController;
-  final bool showDragHandle;
 
   @override
   Widget build(BuildContext context) =>
@@ -74,31 +72,7 @@ class FundContent extends StatelessWidget {
         builder: (context, state) => Column(children: [Expanded(child: CustomScrollView(
           controller: scrollController,
           slivers: [
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.lg,
-                AppSpacing.lg,
-                AppSpacing.lg,
-                0,
-              ),
-              sliver: SliverList.list(
-                children: [
-                  if (showDragHandle) ...[
-                    Center(
-                      child: Container(
-                        width: AppSizes.buttonHeightSm,
-                        height: AppRadius.xs,
-                        decoration: BoxDecoration(
-                          color: context.appColors.border,
-                          borderRadius: AppRadius.pillBorderRadius,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                  ],
-                ],
-              ),
-            ),
+            const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.sm)),
             switch (state.status) {
               FundDetailsStatus.initial || FundDetailsStatus.loading =>
                 const SliverToBoxAdapter(child: FundDetailsSkeleton()),

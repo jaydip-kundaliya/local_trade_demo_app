@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../privacy/privacy_mode_scope.dart';
 import '../../theme/extensions/theme_context_extension.dart';
 import '../../theme/tokens/app_durations.dart';
 
@@ -47,8 +46,7 @@ class _LiveValueFlashState extends State<LiveValueFlash>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (MediaQuery.maybeOf(context)?.disableAnimations == true ||
-        PrivacyModeScope.of(context)) {
+    if (MediaQuery.maybeOf(context)?.disableAnimations == true) {
       _controller.value = 1;
     }
   }
@@ -60,8 +58,7 @@ class _LiveValueFlashState extends State<LiveValueFlash>
       return;
     }
     if (widget.direction == LiveValueDirection.flat ||
-        MediaQuery.maybeOf(context)?.disableAnimations == true ||
-        PrivacyModeScope.of(context)) {
+        MediaQuery.maybeOf(context)?.disableAnimations == true) {
       _controller.value = 1;
       return;
     }

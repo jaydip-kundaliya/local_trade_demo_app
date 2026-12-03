@@ -456,7 +456,7 @@ class _OptionChainRowView extends StatelessWidget {
                 children: [
                   SensitiveValueText(
                     FundFormat.money(row.strike),
-                    type: SensitiveValueType.currency,
+                    type: SensitiveValueType.currency, isMasked: false,
                     textAlign: TextAlign.center,
                     style: context.appTextStyles.tableCell.copyWith(
                       fontWeight: FontWeight.w600,
@@ -523,7 +523,7 @@ class _OptionChainRowView extends StatelessWidget {
                     context.appColors.textPrimary,
                 builder: (color) => SensitiveValueText(
                   FundFormat.money(quote.ltp),
-                  type: SensitiveValueType.currency,
+                  type: SensitiveValueType.currency, isMasked: false,
                   textAlign: align,
                   style: context.appTextStyles.tableCell.copyWith(color: color),
                 ),
@@ -607,6 +607,7 @@ class _OptionChainRowView extends StatelessWidget {
         builder: (context, oi) => SensitiveValueText(
           oi == null ? '—' : FundFormat.compact(oi),
           type: SensitiveValueType.quantity,
+          isMasked: false,
           textAlign: align,
           style: context.appTextStyles.tableCell,
         ),
@@ -644,7 +645,7 @@ class _OptionChainSpot extends StatelessWidget {
             context.appColors.textPrimary,
         builder: (color) => SensitiveValueText(
           'Spot ${FundFormat.money(quote.ltp)}',
-          type: SensitiveValueType.currency,
+          type: SensitiveValueType.currency, isMasked: false,
           style: context.appTextStyles.financialCaption.copyWith(color: color),
         ),
       ),
@@ -699,6 +700,7 @@ Widget _kv(
                         context.appColors.textPrimary,
                     builder: (color) => SensitiveValueText(
                       value,
+                      isMasked: false,
                       type: value.contains('%')
                           ? SensitiveValueType.percentage
                           : SensitiveValueType.currency,
@@ -709,6 +711,7 @@ Widget _kv(
                   )
                 : SensitiveValueText(
                     value,
+                    isMasked: false,
                     type: value.contains('%')
                         ? SensitiveValueType.percentage
                         : SensitiveValueType.currency,

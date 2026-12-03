@@ -101,10 +101,17 @@ def minute_rows(daily,tick,lot,key):
     closes=[0]*375
     for i,v in anchors: closes[i]=v
     for (a_i,a_p),(b_i,b_p) in zip(anchors,anchors[1:]):
-        for i in range(a_i+1,b_i):
-            f=(i-a_i)/(b_i-a_i)
-            deviation=min(max(1,round((hi-lo)*.045)),max(1,round(abs(b_p-a_p)*.10)))
-            closes[i]=min(hi,max(lo,round(a_p+(b_p-a_p)*f+r.uniform(-deviation,deviation)*math.sin(math.pi*f))))
+        length=b_i-a_i
+        walk=[0.0]
+        momentum=0.0
+        for j in range(1,length+1):
+            if j%r.randint(9,24)==0: momentum=r.uniform(-.55,.55)
+            volatility=(hi-lo)*(.015 if (a_i+j)<30 or (a_i+j)>345 else .009)
+            walk.append(walk[-1]+r.gauss(momentum,max(.3,volatility)))
+        for j in range(1,length):
+            f=j/length
+            bridge=walk[j]-f*walk[-1]
+            closes[a_i+j]=min(hi,max(lo,round(a_p+(b_p-a_p)*f+bridge)))
     # Allocate integer lots exactly, including illiquid derivatives with zero-volume minutes.
     total=daily['volume']//lot
     weights=[r.randint(1,5)+(2 if i<30 or i>=345 else 0) for i in range(375)]

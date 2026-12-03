@@ -14,6 +14,7 @@ class FinancialStartupGate extends StatefulWidget {
 
 class FinancialStartupGateState extends State<FinancialStartupGate> {
   late Future<void> _startup;
+  ThemeMode _themeMode = ThemeMode.dark;
 
   @override
   void initState() {
@@ -23,6 +24,13 @@ class FinancialStartupGateState extends State<FinancialStartupGate> {
 
   Future<void> _start() async {
     try {
+    final preferences = await getIt<AppPreferencesRepository>().getPreferences();
+    if (mounted) setState(() => _themeMode = switch (preferences.themeMode) {
+      AppThemeMode.dark => ThemeMode.dark,
+      AppThemeMode.light => ThemeMode.light,
+      AppThemeMode.system => ThemeMode.system,
+    });
+    await getIt<LivePriceStreamManager>().restoreQuotes();
     final ledger = getIt<OrderBookLocalApi>() as OrderBookLocalApiImpl;
     await ledger.verifyStartupRecovery();
     await getIt<OrderStore>().initialize();
@@ -47,15 +55,16 @@ class FinancialStartupGateState extends State<FinancialStartupGate> {
         title: 'local_trade_demo_app',
         theme: AppTheme.light,
         darkTheme: AppTheme.dark,
-        home: Scaffold(
+        themeMode: _themeMode,
+        home: Builder(builder: (context) => Scaffold(
+          backgroundColor: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF000000) : null,
           body: SafeArea(
             child: Center(
               child: SingleChildScrollView(
                 padding: AppSpacing.screenPadding,
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 440),
-                  child: AppCard(
-                    child: Column(
+                  child: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -73,12 +82,11 @@ class FinancialStartupGateState extends State<FinancialStartupGate> {
                           const Center(child: CircularProgressIndicator()),
                       ],
                     ),
-                  ),
                 ),
               ),
             ),
           ),
-        ),
+        )),
       );
     },
   );

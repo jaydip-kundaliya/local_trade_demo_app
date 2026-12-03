@@ -139,6 +139,9 @@ final class OrderPlacementRepositoryImpl implements OrderPlacementRepository {
         throw ArgumentError('GTT requires SL or SL-M trigger price.');
       }
       final tick = _prices.latestFor(MarketInstrumentKey(fundId: fund.id, exchange: draft.exchange).value);
+      if (tick != null && tick.sequence < 0 && DemoMarketRules.isOpen(now)) {
+        throw const OrderPlacementException('Waiting for a fresh simulated quote. Refresh and retry.');
+      }
       final quote = DemoMarketRules.placementQuote(cataloguePrice: listing.ltp,
         livePrice: tick?.ltp, liveTimestamp: tick?.timestamp, now: now);
       if (quote == null) {
@@ -167,7 +170,7 @@ final class OrderPlacementRepositoryImpl implements OrderPlacementRepository {
       if (DemoMarketRules.placementQuote(cataloguePrice: listing.ltp, livePrice: tick?.ltp, liveTimestamp: tick?.timestamp, now: executionTime) == null) {
         throw const OrderPlacementException('Quote expired while submitting. Review and retry.');
       }
-      if (DemoMarketRules.isOpen(executionTime) && (draft.validity != OrderValidity.amo || DemoMarketRules.alwaysOpen) &&
+      if (DemoMarketRules.isOpen(executionTime) && (draft.validity != OrderValidity.amo || DemoMarketRules.forcedOpen) &&
           (draft.orderType == TradeOrderType.market || draft.validity == OrderValidity.ioc)) {
         final triggerReached = dto.triggerPrice == null ||
           (dto.side == 'buy' ? quote >= dto.triggerPrice! : quote <= dto.triggerPrice!);

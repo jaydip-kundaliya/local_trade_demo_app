@@ -171,9 +171,10 @@ class OrderExecutionEngine {
   /// instrument. Immediate submissions still share the serialized store;
   /// they are not retroactively re-ranked against received batches.
   Future<void> _evaluateBatch(Iterable<LivePriceTick> ticks) async {
+    if (_accountFunds != null && !DemoMarketRules.isOpen(DateTime.now())) return;
     final accepted = <String, LivePriceTick>{};
     for (final tick in ticks) {
-      if (!DemoMarketRules.validQuotePrice(tick.ltp) ||
+      if (tick.sequence < 0 || !DemoMarketRules.validQuotePrice(tick.ltp) ||
           !DemoMarketRules.freshQuote(tick.timestamp, DateTime.now())) continue;
       final key = tick.instrumentId;
       final last = _lastTicks[key];

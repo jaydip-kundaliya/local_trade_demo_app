@@ -9,6 +9,9 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  core_data:
+    path: ../core_data
+  get_it: ^9.3.0
   material_ui: ^1.1.0
 
   google_fonts: ^6.3.2

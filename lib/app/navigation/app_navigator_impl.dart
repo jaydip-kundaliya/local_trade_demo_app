@@ -34,9 +34,23 @@ final class AppNavigatorImpl implements AppNavigator {
     final action = await showModalBottomSheet<String>(
       context: context, useSafeArea: true, isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (sheetContext) => FundSheet(
-        fundId: fundId, exchange: exchange, navigator: this,
-        onAction: (action) => Navigator.of(sheetContext).pop(action),
+      barrierColor: Colors.black54,
+      isDismissible: true,
+      showDragHandle: false,
+      enableDrag: false,
+      builder: (sheetContext) => Stack(
+        fit: StackFit.expand,
+        children: [
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => Navigator.of(sheetContext).pop(),
+            child: const SizedBox.expand(),
+          ),
+          FundSheet(
+            fundId: fundId, exchange: exchange, navigator: this,
+            onAction: (action) => Navigator.of(sheetContext).pop(action),
+          ),
+        ],
       ),
     );
     if (action == 'full') {

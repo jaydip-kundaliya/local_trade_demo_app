@@ -108,7 +108,7 @@ class FundChartBloc extends Bloc<FundChartEvent, FundChartState> {
     for (final tick in event.batch.updates) {
       if (tick.instrumentId != marketKey) continue;
       if (DemoMarketRules.contractUnavailable(_instrumentType, _expiry, tick.timestamp) ||
-          !DemoMarketRules.regularSession(tick.timestamp) || tick.timestamp.isAfter(DateTime.now())) {
+          !DemoMarketRules.isOpen(tick.timestamp) || tick.timestamp.isAfter(DateTime.now())) {
         if (!state.liveUnavailable) emit(state.copyWith(liveUnavailable: true));
         continue;
       }
@@ -137,7 +137,7 @@ class FundChartBloc extends Bloc<FundChartEvent, FundChartState> {
       final now = DateTime.now();
       final expired = DemoMarketRules.contractUnavailable(_instrumentType, _expiry, now);
       final cached = _livePrices.latestFor(snapshot.marketKey);
-      final fresh = cached != null && DemoMarketRules.freshQuote(cached.timestamp, now);
+      final fresh = cached != null && cached.sequence >= 0 && DemoMarketRules.freshQuote(cached.timestamp, now);
       final quote = fresh ? cached!.ltpMinor : snapshot.latestLtpMinor;
       final tickSize = snapshot.tickSizeMinor;
       final alignedQuote = (quote / tickSize).round().clamp(1, 1 << 40).toInt() * tickSize;
@@ -145,7 +145,7 @@ class FundChartBloc extends Bloc<FundChartEvent, FundChartState> {
       _lastTimestamp = cached?.timestamp;
       final minutes = snapshot.intradayCandles;
       final days = snapshot.dailyCandles;
-      final liveSession = !expired && DemoMarketRules.regularSession(now);
+      final liveSession = !expired && DemoMarketRules.isOpen(now);
       if (minutes.isEmpty || days.isEmpty) {
         throw const FormatException('No chart observations available.');
       }

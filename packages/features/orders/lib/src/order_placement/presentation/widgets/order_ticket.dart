@@ -260,6 +260,7 @@ class _MarketPrice extends StatelessWidget {
                 context.appColors.textPrimary,
             builder: (color) => SensitiveValueText(
               'Current LTP ${FinancialFormatter.price(quote.ltp)}',
+              isMasked: false,
               maskedValue: 'Current LTP ${PrivacyMask.currency}',
               style: TextStyle(color: color),
             ),

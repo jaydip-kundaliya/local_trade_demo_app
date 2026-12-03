@@ -1,10 +1,17 @@
 import '../orderbook/models/order_dto.dart';
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart';
+
+enum DemoSessionMode { automatic, open, closed }
 
 /// Deterministic paper-market rules. Holidays are user-supplied ISO dates,
 /// not an official exchange calendar.
 abstract final class DemoMarketRules {
   static const alwaysOpen = bool.fromEnvironment('LOCAL_TRADE_ALWAYS_OPEN');
+  static final sessionMode = ValueNotifier<DemoSessionMode>(DemoSessionMode.automatic);
+  static bool get forcedOpen => sessionMode.value == DemoSessionMode.open ||
+      (sessionMode.value == DemoSessionMode.automatic && alwaysOpen);
+  static String sessionLabel(DateTime now) => isOpen(now) ? 'Open' : 'Closed';
   static const _holidayInput = String.fromEnvironment('LOCAL_TRADE_HOLIDAYS');
   static const istOffset = Duration(hours: 5, minutes: 30);
   static const openMinute = 555;
@@ -35,7 +42,7 @@ abstract final class DemoMarketRules {
   static bool regularSession(DateTime instant) => tradingDay(sessionDate(instant)) &&
       !instant.isBefore(regularOpen(instant)) && instant.isBefore(regularClose(instant));
   static bool canSubmit(String validity, DateTime now) => switch (validity.toUpperCase()) {
-    'AMO' => alwaysOpen || !isOpen(now),
+    'AMO' => forcedOpen || !isOpen(now),
     'GTT' => true,
     'DAY' || 'IOC' => isOpen(now),
     _ => false,
@@ -68,7 +75,8 @@ abstract final class DemoMarketRules {
   static bool squareOffDue(DateTime now, {int? minute}) =>
       tradingDay(ist(now)) && !now.toUtc().isBefore(squareOffCutoff(now, minute: minute));
   static bool isOpen(DateTime time) {
-    if (alwaysOpen) return true;
+    if (sessionMode.value == DemoSessionMode.closed) return false;
+    if (forcedOpen) return true;
     return regularSession(time);
   }
   static DateTime sessionClose(DateTime createdAt) {
@@ -87,7 +95,7 @@ abstract final class DemoMarketRules {
     const {'DAY', 'AMO'}.contains(validity.toUpperCase()) && !now.toUtc().isBefore(sessionClose(createdAt));
   static bool eligible(String validity, DateTime createdAt, DateTime now) =>
     isOpen(now) && !expired(validity, createdAt, now) &&
-    (alwaysOpen || validity.toUpperCase() != 'AMO' || !now.toUtc().isBefore(nextSessionOpen(createdAt)));
+    (forcedOpen || validity.toUpperCase() != 'AMO' || !now.toUtc().isBefore(nextSessionOpen(createdAt)));
   /// One persisted budget per instrument and UTC second, shared by placement
   /// and streaming execution. A synthetic catalogue quote uses the same bucket.
   static String liquidityKey(String marketKey, DateTime time) => '$marketKey:${time.millisecondsSinceEpoch ~/ 1000}';

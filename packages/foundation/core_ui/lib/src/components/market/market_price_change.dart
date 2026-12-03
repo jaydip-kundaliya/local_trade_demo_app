@@ -12,7 +12,7 @@ class MarketPriceChange extends StatelessWidget {
     required this.change,
     required this.changePercent,
     this.showDirection = true,
-    this.isMasked,
+    this.isMasked = false,
     this.style,
     this.textAlign,
     this.maxLines = 1,

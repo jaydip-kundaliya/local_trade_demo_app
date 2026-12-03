@@ -146,6 +146,14 @@ class ProfileContent extends StatelessWidget {
           _tile(Icons.description_outlined,'Documents & Reports','Statements and contract notes',navigator?.openReports),
         ]),
         _section('Trading & App',[
+          ValueListenableBuilder<DemoSessionMode>(valueListenable: DemoMarketRules.sessionMode,
+            builder: (context, mode, _) => _tile(Icons.schedule, 'Market session',
+              'Simulation: ${mode.name}', () => _choose(context, 'Market session',
+                const {DemoSessionMode.automatic: 'Automatic (IST schedule)', DemoSessionMode.open: 'Open simulated market', DemoSessionMode.closed: 'Close simulated market'},
+                mode, (value) async {
+                  try { await ObservedChartHistory.instance.setSessionMode(value); }
+                  catch (_) { if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Session changed but could not be saved.'))); }
+                }))),
           _tile(Icons.tune,'Order Preferences','${p.defaultOrderSide.name} · ${p.defaultOrderType.name} · ${p.defaultProductType.name}',()=>_settingsPage(context,'Order Preferences',cubit,(ctx,s)=>[
             const Padding(padding:EdgeInsets.only(bottom: AppSpacing.md),child:Text('Saved locally for the future order ticket. No orders can be placed yet.')),
             _tile(Icons.swap_vert,'Default side',s.defaultOrderSide.name,()=>_choose(ctx,'Default side',{for(final v in DefaultOrderSide.values)v:v.name},s.defaultOrderSide,(v)=>cubit.update((p)=>p.copyWith(defaultOrderSide:v)))),

@@ -38,3 +38,5 @@ export 'src/theme/tokens/app_radius.dart';
 export 'src/theme/tokens/app_sizes.dart';
 export 'src/theme/tokens/app_spacing.dart';
 export 'src/theme/typography/app_typography.dart';
+export 'src/components/market/live_market_indices.dart';
+export 'src/components/market/market_sparkline_painter.dart';

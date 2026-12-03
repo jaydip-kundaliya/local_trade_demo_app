@@ -59,13 +59,13 @@ abstract final class IntradaySquareOff {
       Map<String, LivePriceTick> quotes, Map<String, FundDto> funds,
       DateTime now) {
     final next = IntradaySquareOff.cancelConflicts(orders, now).toList();
-    if (!DemoMarketRules.regularSession(now)) return next;
+    if (!DemoMarketRules.isOpen(now) || !DemoMarketRules.regularSession(now)) return next;
     for (final candidate in IntradaySquareOff.due(next, now)) {
       final key = IntradaySquareOff.identity(candidate);
       final tick = quotes[key.marketKey];
       final fund = funds[key.fundId];
       final listing = fund?.listingFor(key.exchange);
-      if (tick == null || fund == null || listing == null ||
+      if (tick == null || tick.sequence < 0 || fund == null || listing == null ||
           tick.instrumentId != key.marketKey || fund.id != key.fundId ||
           !DemoMarketRules.freshQuote(tick.timestamp, now) ||
           !DemoMarketRules.regularSession(tick.timestamp) ||

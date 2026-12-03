@@ -9,6 +9,7 @@ final class LightTradeStreamer: NSObject, FlutterStreamHandler {
     let previousCloseMinor: Int64; let tickSizeMinor: Int64
     let lowerCircuitMinor: Int64?; let upperCircuitMinor: Int64?
     var lastUpdatedAt: Int64 = 0; var sequence: Int64 = 0
+    var regime: Int = 0; var regimeRemaining: Int = 0
   }
 
   private let queue = DispatchQueue(label: "com.zerotwoonetrade.lightTradeStreamer", qos: .userInitiated)
@@ -110,11 +111,16 @@ final class LightTradeStreamer: NSObject, FlutterStreamHandler {
     var updates: [[String: Any]] = []
     for id in shuffled.prefix(count) {
       guard var state = sessionStates[id] else { continue }; let previous = state.currentLtpMinor
+      if state.regimeRemaining <= 0 {
+        state.regime = Int.random(in: -1...1)
+        state.regimeRemaining = Int.random(in: 12...60)
+      }
+      state.regimeRemaining -= 1
       let roll = Int.random(in: 0..<100)
-      let maxTicks: Int64 = (state.assetType == "index" || state.assetType == "marketIndex") ? 4 : 8
+      let maxTicks: Int64 = (state.assetType == "index" || state.assetType == "marketIndex") ? 3 : 5
       let requested = state.tickSizeMinor * Int64.random(in: 1...maxTicks)
-      let delta = min(requested, max(state.tickSizeMinor, (previous / 200 / state.tickSizeMinor) * state.tickSizeMinor))
-      let proposed = roll < 15 ? previous : (roll < 58 ? previous + delta : max(state.tickSizeMinor, previous - delta))
+      let delta = min(requested, max(state.tickSizeMinor, (previous / 1000 / state.tickSizeMinor) * state.tickSizeMinor))
+      let proposed = roll < 15 ? previous : (roll < 58 + state.regime * 12 ? previous + delta : max(state.tickSizeMinor, previous - delta))
       let next: Int64
       if let lower = state.lowerCircuitMinor, let upper = state.upperCircuitMinor {
         next = min(upper, max(lower, proposed))

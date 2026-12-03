@@ -48,7 +48,7 @@ class _MarketDepth extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const count = 5;
-    final hidden = PrivacyModeScope.of(context);
+    const hidden = false;
     final maximum = math.max(1, [...depth.bids, ...depth.asks].fold<int>(0, (m, x) => math.max(m, x.quantity)));
     FundDepthLevel? level(List<FundDepthLevel> levels, int i) => i < levels.length && levels[i].price > 0 ? levels[i] : null;
     return Column(
@@ -137,6 +137,7 @@ class _DepthRow extends StatelessWidget {
                   )
                 : SensitiveValueText(
                     values[i],
+                    isMasked: false,
                     type: i == 2 || i == 3
                         ? SensitiveValueType.currency
                         : SensitiveValueType.quantity,
@@ -177,7 +178,7 @@ class _DepthImbalance extends StatelessWidget {
     final total = buyQuantity + sellQuantity;
     final buyPercent = total == 0 ? 0.0 : buyQuantity / total * 100;
     final sellPercent = total == 0 ? 0.0 : sellQuantity / total * 100;
-    final buyFraction = total == 0 || PrivacyModeScope.of(context) ? 0.5 : buyQuantity / total;
+    final buyFraction = total == 0 ? 0.5 : buyQuantity / total;
 
     return Column(
       children: [
@@ -196,6 +197,7 @@ class _DepthImbalance extends StatelessWidget {
                   const SizedBox(height: AppSpacing.xs),
                   SensitiveValueText(
                     total == 0 ? '— (0)' : '${buyPercent.toStringAsFixed(0)}% (${_integer(buyQuantity)})',
+                    isMasked: false,
                     maskedValue:
                         '${PrivacyMask.percentage} (${PrivacyMask.quantity})',
                     style: context.appTextStyles.tableValue,
@@ -216,6 +218,7 @@ class _DepthImbalance extends StatelessWidget {
                   const SizedBox(height: AppSpacing.xs),
                   SensitiveValueText(
                     total == 0 ? '— (0)' : '${sellPercent.toStringAsFixed(0)}% (${_integer(sellQuantity)})',
+                    isMasked: false,
                     maskedValue:
                         '${PrivacyMask.percentage} (${PrivacyMask.quantity})',
                     style: context.appTextStyles.tableValue,

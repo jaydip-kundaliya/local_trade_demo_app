@@ -128,6 +128,7 @@ class _ValueRow extends StatelessWidget {
                   value,
                   textAlign: TextAlign.end,
                   style: context.appTextStyles.tableValue,
+                  isMasked: false,
                   type: value.contains('%')
                       ? SensitiveValueType.percentage
                       : value.contains('₹') || value.contains('â‚¹')

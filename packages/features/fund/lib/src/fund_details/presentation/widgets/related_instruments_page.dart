@@ -69,8 +69,8 @@ class RelatedContractList extends StatelessWidget {
     trailing: BlocSelector<_RelatedQuotesCubit, Map<String,LivePriceTick>, LivePriceTick?>(
       selector: (state)=>state[_key(f)],
       builder: (context,tick)=>Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.end,children:[
-        SensitiveValueText(FundFormat.money(tick?.ltp ?? f.ltp),type:SensitiveValueType.currency),
-        SensitiveValueText(FundFormat.percent(tick?.changePercent ?? f.changePercent),type:SensitiveValueType.percentage),
+        SensitiveValueText(FundFormat.money(tick?.ltp ?? f.ltp),type:SensitiveValueType.currency,isMasked:false),
+        SensitiveValueText(FundFormat.percent(tick?.changePercent ?? f.changePercent),type:SensitiveValueType.percentage,isMasked:false),
       ])),
     onTap: ()=>onOpenFund(f.id, TradeExchange.parse(f.exchange)));
 }
