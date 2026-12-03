@@ -81,3 +81,11 @@ class FundDetailsRoutePage extends StatelessWidget {
   final TradeExchange exchange;
   @override Widget build(BuildContext context) => FundPage(fundId: fundId, exchange: exchange, navigator: AppNavigationScope.of(context));
 }
+
+@RoutePage(name: 'RelatedInstrumentsRoute')
+class RelatedInstrumentsRoutePage extends StatelessWidget {
+  const RelatedInstrumentsRoutePage({required this.fundId, required this.exchange, super.key});
+  final String fundId;
+  final TradeExchange exchange;
+  @override Widget build(BuildContext context) => RelatedInstrumentsScreen(fundId: fundId, exchange: exchange, navigator: AppNavigationScope.of(context));
+}

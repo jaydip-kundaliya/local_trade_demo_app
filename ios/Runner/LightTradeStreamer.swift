@@ -55,9 +55,10 @@ final class LightTradeStreamer: NSObject, FlutterStreamHandler {
       let fundId = raw["fundId"] as? String ?? id
       let exchange = raw["exchange"] as? String ?? "NSE"
       let assetType = raw["assetType"] as? String ?? "equity"
+      let aligned = max(tick, ((ltp + tick / 2) / tick) * tick)
       seeds.append(InstrumentState(marketKey: id, fundId: fundId, exchange: exchange,
-        assetType: assetType, symbol: symbol, currentLtpMinor: ltp,
-        previousLtpMinor: ltp, previousCloseMinor: close, tickSizeMinor: tick))
+        assetType: assetType, symbol: symbol, currentLtpMinor: aligned,
+        previousLtpMinor: aligned, previousCloseMinor: close, tickSizeMinor: tick))
     }
     queue.async { [weak self] in
       guard let self else { return }
@@ -101,7 +102,7 @@ final class LightTradeStreamer: NSObject, FlutterStreamHandler {
       let roll = Int.random(in: 0..<100)
       let maxTicks: Int64 = (state.assetType == "index" || state.assetType == "marketIndex") ? 4 : 8
       let requested = state.tickSizeMinor * Int64.random(in: 1...maxTicks)
-      let delta = min(requested, max(state.tickSizeMinor, previous / 200))
+      let delta = min(requested, max(state.tickSizeMinor, (previous / 200 / state.tickSizeMinor) * state.tickSizeMinor))
       let next = roll < 15 ? previous : (roll < 58 ? previous + delta : max(state.tickSizeMinor, previous - delta))
       state.previousLtpMinor = previous; state.currentLtpMinor = next; state.lastUpdatedAt = timestamp; state.sequence = sequence; sessionStates[id] = state
       let change = next - state.previousCloseMinor; let direction = next > previous ? "up" : (next < previous ? "down" : "flat")

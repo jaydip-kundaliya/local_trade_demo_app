@@ -69,7 +69,8 @@ class LightTradeStreamer(messenger: BinaryMessenger, private val random: Random 
                 close == null || close <= 0 || tick == null || tick <= 0) {
                 result.error("invalid_subscription", "Invalid instrument seed.", id); return
             }
-            seeds += InstrumentState(id, fundId.orEmpty(), exchange, assetType, symbol, ltp, ltp, close, tick)
+            val aligned = max(tick, ((ltp + tick / 2) / tick) * tick)
+            seeds += InstrumentState(id, fundId.orEmpty(), exchange, assetType, symbol, aligned, aligned, close, tick)
         }
         worker.execute {
             for (seed in seeds) {
@@ -112,7 +113,7 @@ class LightTradeStreamer(messenger: BinaryMessenger, private val random: Random 
             val roll = random.nextInt(100)
             val maxTicks = if (state.assetType == "index" || state.assetType == "marketIndex") 4 else 8
             val requestedDelta = state.tickSizeMinor * (1 + random.nextInt(maxTicks))
-            val delta = minOf(requestedDelta, max(state.tickSizeMinor, previous / 200L))
+            val delta = minOf(requestedDelta, max(state.tickSizeMinor, (previous / 200L / state.tickSizeMinor) * state.tickSizeMinor))
             val next = when { roll < 15 -> previous; roll < 58 -> previous + delta; else -> max(state.tickSizeMinor, previous - delta) }
             state.previousLtpMinor = previous; state.currentLtpMinor = next
             state.lastUpdatedAt = timestamp; state.sequence = sequence

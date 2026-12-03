@@ -37,6 +37,7 @@ class FundDetailsState {
     this.messageVersion = 0,
     this.errorMessage,
     this.liveTick,
+    this.marketSnapshot,
   });
 
   final FundDetailsStatus status;
@@ -52,6 +53,7 @@ class FundDetailsState {
   final int messageVersion;
   final String? errorMessage;
   final LivePriceTick? liveTick;
+  final InstrumentMarketSnapshot? marketSnapshot;
 
   AvailableWatchlist? get watchlistContainingFund {
     final details = fund;
@@ -112,6 +114,7 @@ class FundDetailsState {
     String? errorMessage,
     bool clearError = false,
     LivePriceTick? liveTick,
+    InstrumentMarketSnapshot? marketSnapshot,
     bool clearLiveTick = false,
   }) => FundDetailsState(
     status: status ?? this.status,
@@ -129,5 +132,6 @@ class FundDetailsState {
     messageVersion: messageVersion ?? this.messageVersion,
     errorMessage: clearError ? null : errorMessage ?? this.errorMessage,
     liveTick: clearLiveTick ? null : liveTick ?? this.liveTick,
+    marketSnapshot: marketSnapshot ?? this.marketSnapshot,
   );
 }

@@ -10,10 +10,34 @@ import '../models/live_price_tick.dart';
 import '../platform/live_price_platform_api.dart';
 import 'live_price_lease.dart';
 import '../../market/trade_exchange.dart';
+import '../../trading/api/trading_local_api.dart';
+import '../../trading/models/fund_dto.dart';
+import '../../order_execution/demo_market_rules.dart';
+import '../models/instrument_market_snapshot.dart';
 
 @lazySingleton
 class LivePriceStreamManager with WidgetsBindingObserver {
-  LivePriceStreamManager(this._platform);
+  LivePriceStreamManager(this._platform, {TradingLocalApi? catalogue}) : _catalogue = catalogue;
+
+  final TradingLocalApi? _catalogue;
+  Future<Map<String, FundDto>>? _catalogueFuture;
+  Map<String, FundDto> _funds = {};
+  final _simulation = InstrumentMarketSimulation();
+  final Map<String, InstrumentMarketSnapshot> _snapshots = {};
+  final Map<String, FundDto> _resolvedFunds = {};
+  final Set<String> _expiredSubscriptions = {};
+  InstrumentMarketSnapshot? marketSnapshotFor(String key) => _snapshots[key];
+
+  Future<void> _ensureCatalogue() async {
+    final api = _catalogue;
+    if (api == null) return;
+    try {
+      _funds = await (_catalogueFuture ??= api.getFunds().then((funds) => {for (final f in funds) f.id: f}));
+    } catch (_) {
+      _catalogueFuture = null;
+      rethrow;
+    }
+  }
 
   final LivePricePlatformApi _platform;
   final Map<String, int> _referenceCounts = {};
@@ -80,6 +104,8 @@ class LivePriceStreamManager with WidgetsBindingObserver {
     Iterable<LiveInstrumentSeed> instruments,
   ) => _serialize(() async {
     if (lease.disposed) return;
+    await _ensureCatalogue();
+    if (lease.disposed) return;
     final next = <String, LiveInstrumentSeed>{};
     for (final seed in instruments) {
       if (seed.instrumentId.isEmpty ||
@@ -88,6 +114,7 @@ class LivePriceStreamManager with WidgetsBindingObserver {
           seed.tickSizeMinor <= 0) {
         throw const LivePriceException('Invalid live instrument seed.');
       }
+      if (DemoMarketRules.contractExpired(_funds[seed.fundId]?.expiryDate, DateTime.now())) continue;
       next[seed.instrumentId] = seed;
     }
     final oldIds = lease.seeds.keys.toSet();
@@ -157,6 +184,22 @@ class LivePriceStreamManager with WidgetsBindingObserver {
       for (final rawTick in batch.updates) {
         final tick = _normalizeLegacyTick(rawTick);
         if (tick != null) {
+          final seed = _activeSeeds[tick.instrumentId];
+          if (seed == null || tick.ltpMinor % seed.tickSizeMinor != 0) continue;
+          final fund = _funds[seed.fundId];
+          if (DemoMarketRules.contractExpired(fund?.expiryDate, DateTime.now())) {
+            if (_expiredSubscriptions.add(tick.instrumentId)) {
+              unawaited(_serialize(() => _platform.unsubscribe([tick.instrumentId])).catchError((Object _) {}));
+            }
+            continue;
+          }
+          final prior = _latest[tick.instrumentId];
+          if (prior != null && (prior.sequence >= tick.sequence || tick.timestamp.isBefore(prior.timestamp))) continue;
+          if (fund != null && fund.availableExchanges.contains(seed.exchange)) {
+            final resolved = _resolvedFunds.putIfAbsent(tick.instrumentId, () => fund.forExchange(seed.exchange));
+            final snapshot = _simulation.advance(resolved, tick, _snapshots[tick.instrumentId]);
+            if (snapshot != null) _snapshots[tick.instrumentId] = snapshot;
+          }
           _latest[tick.instrumentId] = tick;
           normalized.add(tick);
         }

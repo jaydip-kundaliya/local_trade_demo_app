@@ -60,3 +60,5 @@ export 'src/account_funds/models/order_cash_ledger.dart';
 export 'src/order_execution/demo_market_rules.dart';
 
 export 'src/orderbook/api/orderbook_local_api_impl.dart';
+
+export 'src/live_price/models/instrument_market_snapshot.dart';

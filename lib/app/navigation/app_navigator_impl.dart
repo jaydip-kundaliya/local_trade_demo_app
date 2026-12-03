@@ -41,9 +41,15 @@ final class AppNavigatorImpl implements AppNavigator {
     );
     if (action == 'full') {
       await openFund(fundId: fundId, exchange: exchange, fullScreen: true);
+    } else if (action == 'related') {
+      await openRelatedInstruments(fundId: fundId, exchange: exchange);
     } else if (action == 'buy' || action == 'sell') {
       await openOrders(fundId: fundId, exchange: exchange, side: action == 'buy' ? TradeSide.buy : TradeSide.sell);
     }
+  }
+  @override
+  Future<void> openRelatedInstruments({required String fundId, required TradeExchange exchange}) async {
+    await _router.push<void>(RelatedInstrumentsRoute(fundId: fundId, exchange: exchange));
   }
   @override
   Future<void> openOrderBook() async => goToOrders();

@@ -17,10 +17,12 @@ class FundContent extends StatelessWidget {
     required this.onBuy,
     required this.onSell,
     required this.onOpenFund,
+    required this.onViewRelated,
     this.scrollController,
     this.showDragHandle = false,
     super.key,
   });
+  final VoidCallback onViewRelated;
   final VoidCallback onBuy;
   final VoidCallback onSell;
   final void Function(String fundId, TradeExchange exchange) onOpenFund;
@@ -69,7 +71,7 @@ class FundContent extends StatelessWidget {
             previous.selectedWatchlistId != current.selectedWatchlistId ||
             previous.isAddingToWatchlist != current.isAddingToWatchlist ||
             previous.availableWatchlists != current.availableWatchlists,
-        builder: (context, state) => CustomScrollView(
+        builder: (context, state) => Column(children: [Expanded(child: CustomScrollView(
           controller: scrollController,
           slivers: [
             SliverPadding(
@@ -119,11 +121,18 @@ class FundContent extends StatelessWidget {
                   onBuy: onBuy,
                   onSell: onSell,
                   onOpenFund: onOpenFund,
+                  onViewRelated: onViewRelated,
                 ),
               ),
             },
             const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.lg)),
           ],
-        ),
+        )),
+        if (state.status == FundDetailsStatus.loaded && state.fund != null)
+          Padding(padding: AppSpacing.screenPadding, child:
+            DemoMarketRules.contractExpired(state.fund!.expiryDate, DateTime.now())
+              ? const Text('Expired contract · trading disabled')
+              : FundTradeActions(onBuy: onBuy, onSell: onSell)),
+      ]),
       );
 }

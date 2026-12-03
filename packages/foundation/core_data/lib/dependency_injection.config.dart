@@ -60,7 +60,7 @@ _i174.GetIt configureCoreDataDependencies(
   );
   gh.lazySingleton<_i414.TradingLocalApi>(() => _i125.TradingLocalApiImpl());
   gh.lazySingleton<_i951.LivePriceStreamManager>(
-    () => _i951.LivePriceStreamManager(gh<_i846.LivePricePlatformApi>()),
+    () => _i951.LivePriceStreamManager(gh<_i846.LivePricePlatformApi>(), catalogue: gh<_i414.TradingLocalApi>()),
   );
   gh.lazySingleton<_i464.AppPreferencesLocalApi>(
     () => _i99.AppPreferencesLocalApiImpl(gh<_i767.KeyValueStorage>()),

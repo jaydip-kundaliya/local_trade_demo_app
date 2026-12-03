@@ -103,9 +103,12 @@ class FundDetailsBloc extends Bloc<FundDetailsEvent, FundDetailsState> {
           selectedWatchlistId:
               selectedWatchlistId ?? watchlists.firstOrNull?.id,
           clearError: true,
+          marketSnapshot: _livePrices?.marketSnapshotFor(fund.marketKey),
         ),
       );
-      _watch(fund);
+      await _liveSubscription?.cancel();
+      await _lease?.dispose();
+      if (!isClosed) _watch(fund);
     } on Object {
       emit(
         state.copyWith(
@@ -278,7 +281,7 @@ class FundDetailsBloc extends Bloc<FundDetailsEvent, FundDetailsState> {
 
   void _watch(FundDetails fund) {
     final manager = _livePrices;
-    if (manager == null) return;
+    if (manager == null || DemoMarketRules.contractExpired(fund.expiryDate, DateTime.now())) return;
     final seed = LiveInstrumentSeed.fromPrices(
       marketKey: fund.marketKey,
       fundId: fund.id,
@@ -296,7 +299,8 @@ class FundDetailsBloc extends Bloc<FundDetailsEvent, FundDetailsState> {
     final acquired = manager.acquire(instruments: [seed]);
     _lease = acquired;
     _liveSubscription = acquired.stream.listen(
-      (batch) => add(FundLivePricesReceived(batch)),
+      (batch) { if (!isClosed) add(FundLivePricesReceived(batch)); },
+      onError: (Object _) {},
     );
   }
 
@@ -308,8 +312,9 @@ class FundDetailsBloc extends Bloc<FundDetailsEvent, FundDetailsState> {
     if (fund == null) return;
     for (final tick in event.batch.updates) {
       if (tick.instrumentId == fund.marketKey) {
-        if (state.liveTick == tick) return;
-        emit(state.copyWith(liveTick: tick));
+        final snapshot = _livePrices?.marketSnapshotFor(fund.marketKey);
+        if (state.liveTick?.sequence == tick.sequence && identical(state.marketSnapshot, snapshot)) return;
+        emit(state.copyWith(liveTick: tick, marketSnapshot: snapshot));
         return;
       }
     }

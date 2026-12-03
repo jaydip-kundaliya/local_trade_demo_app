@@ -4,6 +4,7 @@ import 'package:core_ui/core_ui.dart';
 import 'package:get_it/get_it.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../domain/entities/fund_details.dart';
+import 'related_instruments_page.dart';
 
 /// Historical returns use the last stored observation, never a live quote
 /// against a stale date. No synthetic financial statement values are invented.
@@ -20,8 +21,9 @@ class FundPerformance {
 }
 
 class FundInsights extends StatefulWidget {
-  const FundInsights({required this.fund, required this.onOpenFund, super.key});
+  const FundInsights({required this.fund, required this.onOpenFund, required this.onViewRelated, super.key});
   final FundDetails fund;
+  final VoidCallback onViewRelated;
   final void Function(String, TradeExchange) onOpenFund;
   @override State<FundInsights> createState()=>_FundInsightsState();
 }
@@ -70,10 +72,13 @@ class _FundInsightsState extends State<FundInsights> {
         FutureBuilder<List<FundDto>>(future:_catalogue,builder:(context,snapshot){
           if(snapshot.hasError)return const Text('Related instruments unavailable');
           if(!snapshot.hasData)return const LinearProgressIndicator();
-          final underlying=f.underlyingSymbol??f.symbol;
-          final related=snapshot.data!.where((x)=>x.id!=f.id&&x.availableExchanges.contains(f.exchange)&&!DemoMarketRules.contractExpired(x.expiryDate,DateTime.now())&&(x.symbol==underlying||x.underlyingSymbol==underlying)).take(12).toList();
-          if(related.isEmpty)return const Text('No related active instruments in the catalogue');
-          return Column(children:[for(final x in related)ListTile(contentPadding:EdgeInsets.zero,title:Text(x.symbol),subtitle:Text(x.instrumentType),trailing:const Icon(Icons.chevron_right),onTap:()=>widget.onOpenFund(x.id,f.exchange))]);
+          final related = relatedContracts(f, snapshot.data!, DateTime.now());
+          final preview = related.where((x) => x.id != f.id).take(5).toList();
+          if (related.isEmpty) return const Text('No related active instruments in the catalogue');
+          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (preview.isEmpty) const Text('No other active contracts') else RelatedContractList(key: ValueKey(preview.map((x)=>x.id).join(',')), contracts: preview, onOpenFund: widget.onOpenFund),
+            TextButton(onPressed: widget.onViewRelated, child: const Text('View all')),
+          ]);
         }),
       ]),
     ]);

@@ -17,9 +17,10 @@ class FutureContractDetails extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return BlocSelector<FundDetailsBloc, FundDetailsState, double>(
-      selector: (state) => state.liveTick?.ltp ?? fund.ltp,
-      builder: (context, liveLtp) {
+    return BlocSelector<FundDetailsBloc, FundDetailsState, (double, int?, double?)>(
+      selector: (state) => (state.liveTick?.ltp ?? fund.ltp, state.marketSnapshot?.openInterest ?? fund.openInterest, state.marketSnapshot?.impliedVolatility ?? fund.impliedVolatility),
+      builder: (context, values) {
+        final (liveLtp, openInterest, impliedVolatility) = values;
         return BlocBuilder<OptionChainBloc, OptionChainState>(
           buildWhen: (previous, current) =>
               previous.underlyingLtpMinor != current.underlyingLtpMinor,
@@ -49,9 +50,9 @@ class FutureContractDetails extends StatelessWidget {
                 _kv(
                   context,
                   'Open Interest',
-                  fund.openInterest == null
+                  openInterest == null
                       ? '—'
-                      : FundFormat.integer(fund.openInterest),
+                      : FundFormat.integer(openInterest),
                   sensitive: true,
                 ),
                 if (basis != null)
@@ -79,9 +80,10 @@ class OptionContractDetails extends StatelessWidget {
     final side = fund.optionType?.toUpperCase() == 'PE'
         ? OptionSide.put
         : OptionSide.call;
-    return BlocSelector<FundDetailsBloc, FundDetailsState, double>(
-      selector: (state) => state.liveTick?.ltp ?? fund.ltp,
-      builder: (context, liveLtp) {
+    return BlocSelector<FundDetailsBloc, FundDetailsState, (double, int?, double?)>(
+      selector: (state) => (state.liveTick?.ltp ?? fund.ltp, state.marketSnapshot?.openInterest ?? fund.openInterest, state.marketSnapshot?.impliedVolatility ?? fund.impliedVolatility),
+      builder: (context, values) {
+        final (liveLtp, openInterest, impliedVolatility) = values;
         return BlocBuilder<OptionChainBloc, OptionChainState>(
           buildWhen: (previous, current) =>
               previous.underlyingLtpMinor != current.underlyingLtpMinor ||
@@ -142,16 +144,16 @@ class OptionContractDetails extends StatelessWidget {
                 _kv(
                   context,
                   'Open Interest',
-                  fund.openInterest == null
+                  openInterest == null
                       ? '—'
-                      : FundFormat.integer(fund.openInterest),
+                      : FundFormat.integer(openInterest),
                   sensitive: true,
                 ),
-                if (fund.impliedVolatility != null)
+                if (impliedVolatility != null)
                   _kv(
                     context,
                     'Implied Volatility',
-                    '${fund.impliedVolatility!.toStringAsFixed(1)}%',
+                    '${impliedVolatility.toStringAsFixed(1)}%',
                     sensitive: true,
                   ),
                 if (moneyness != null)

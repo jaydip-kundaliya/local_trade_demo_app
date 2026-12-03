@@ -111,3 +111,17 @@ class FundDetailsRouteArgs {
   final String fundId;
   final TradeExchange exchange;
 }
+
+class RelatedInstrumentsRoute extends PageRouteInfo<RelatedInstrumentsRouteArgs> {
+  RelatedInstrumentsRoute({required String fundId, required TradeExchange exchange, List<PageRouteInfo>? children}) : super(RelatedInstrumentsRoute.name, args: RelatedInstrumentsRouteArgs(fundId: fundId, exchange: exchange), initialChildren: children);
+  static const String name = 'RelatedInstrumentsRoute';
+  static PageInfo page = PageInfo(name, builder: (data) {
+    final args = data.argsAs<RelatedInstrumentsRouteArgs>();
+    return RelatedInstrumentsRoutePage(fundId: args.fundId, exchange: args.exchange);
+  });
+}
+class RelatedInstrumentsRouteArgs {
+  const RelatedInstrumentsRouteArgs({required this.fundId, required this.exchange});
+  final String fundId;
+  final TradeExchange exchange;
+}

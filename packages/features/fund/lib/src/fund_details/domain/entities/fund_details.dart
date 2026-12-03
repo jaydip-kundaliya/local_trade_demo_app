@@ -174,8 +174,8 @@ class FundMarketDepth {
     required List<FundDepthLevel> asks,
     required this.totalBidQuantity,
     required this.totalAskQuantity,
-  }) : bids = List.unmodifiable(bids.take(10)),
-       asks = List.unmodifiable(asks.take(10));
+  }) : bids = List.unmodifiable(bids.take(5)),
+       asks = List.unmodifiable(asks.take(5));
   final List<FundDepthLevel> bids;
   final List<FundDepthLevel> asks;
   final int totalBidQuantity;

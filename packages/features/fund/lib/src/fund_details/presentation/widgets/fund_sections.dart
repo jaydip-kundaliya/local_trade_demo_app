@@ -22,11 +22,13 @@ class FundLoadedSections extends StatelessWidget {
     required this.onBuy,
     required this.onSell,
     required this.onOpenFund,
+    required this.onViewRelated,
     super.key,
   });
   final FundDetailsState state;
   final VoidCallback onBuy;
   final VoidCallback onSell;
+  final VoidCallback onViewRelated;
   final void Function(String fundId, TradeExchange exchange) onOpenFund;
 
   @override
@@ -49,11 +51,9 @@ class FundLoadedSections extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const SizedBox(height: AppSpacing.lg),
-                if (DemoMarketRules.contractExpired(fund.expiryDate, DateTime.now()))
-                  const Text('Expired contract · trading disabled')
-                else _TradeActions(onBuy: onBuy, onSell: onSell),
-                const SizedBox(height: AppSpacing.lg),
                 const _SectionCard(child: FundLiveChart()),
+                const SizedBox(height: AppSpacing.lg),
+                _SectionCard(child: _LiveMarketDepth(fund: fund)),
                 const SizedBox(height: AppSpacing.lg),
                 _SectionCard(child: _MarketStats(fund: fund)),
                 if (fund.instrumentType == FundInstrumentType.future) ...[
@@ -64,9 +64,6 @@ class FundLoadedSections extends StatelessWidget {
                   const SizedBox(height: AppSpacing.lg),
                   _SectionCard(child: OptionContractDetails(fund: fund)),
                 ],
-                const SizedBox(height: AppSpacing.lg),
-                const Text('Market depth is a bundled simulated snapshot.'),
-                _SectionCard(child: _MarketDepth(depth: fund.marketDepth)),
                 if (fund.instrumentType == FundInstrumentType.equity) ...[
                   const SizedBox(height: AppSpacing.lg),
                   _SectionCard(
@@ -94,11 +91,10 @@ class FundLoadedSections extends StatelessWidget {
                   child: _RecentActivity(activities: fund.recentActivity),
                 ),
                 const SizedBox(height: AppSpacing.lg),
-                _SectionCard(
-                  child: CompanyDetailsSection(profile: fund.companyProfile),
-                ),
+                FundInsights(key: ValueKey(fund.marketKey), fund: fund, onOpenFund: onOpenFund, onViewRelated: onViewRelated),
                 const SizedBox(height: AppSpacing.lg),
-                FundInsights(fund: fund, onOpenFund: onOpenFund),
+                if (fund.companyProfile.legalName.trim().isNotEmpty)
+                  _SectionCard(child: CompanyDetailsSection(profile: fund.companyProfile)),
                 const SizedBox(height: AppSpacing.lg),
               ],
             ),
@@ -369,8 +365,8 @@ class _SectionCard extends StatelessWidget {
  * The watchlist picker intentionally remains inside the compact header card,
  * so opening it does not introduce a second disconnected section.
  */
-class _TradeActions extends StatelessWidget {
-  const _TradeActions({required this.onBuy, required this.onSell});
+class FundTradeActions extends StatelessWidget {
+  const FundTradeActions({required this.onBuy, required this.onSell});
   final VoidCallback onBuy;
   final VoidCallback onSell;
   @override
@@ -402,15 +398,35 @@ class _MarketStats extends StatelessWidget {
   final FundDetails fund;
   @override
   Widget build(BuildContext context) {
-    final rows = <(String, String)>[
-      ('Open', _money(fund.open)),
-      ('High', _money(fund.high)),
-      ('Low', _money(fund.low)),
-      ('Prev. Close', _money(fund.previousClose)),
-      ('Volume', _compact(fund.volume)),
-    ];
-    return _TableRows(rows: rows);
+    return BlocSelector<FundDetailsBloc, FundDetailsState, InstrumentMarketSnapshot?>(
+      selector: (state) => state.marketSnapshot,
+      builder: (context, market) => _TableRows(rows: [
+        ('Open', _money(market?.open ?? fund.open)),
+        ('High', _money(market?.high ?? fund.high)),
+        ('Low', _money(market?.low ?? fund.low)),
+        ('Prev. Close', _money(market?.previousClose ?? fund.previousClose)),
+        ('Volume', _compact(market?.volume ?? fund.volume)),
+        ('Estimated ATP', _money(market?.averagePrice)),
+      ]),
+    );
   }
+}
+
+class _LiveMarketDepth extends StatelessWidget {
+  const _LiveMarketDepth({required this.fund});
+  final FundDetails fund;
+  @override
+  Widget build(BuildContext context) => BlocSelector<FundDetailsBloc, FundDetailsState, InstrumentMarketSnapshot?>(
+    selector: (state) => state.marketSnapshot,
+    builder: (context, snapshot) {
+      List<FundDepthLevel> convert(List<MarketDepthLevelDto> levels) => levels.map((x) => FundDepthLevel(price: x.price, quantity: x.quantity, orderCount: x.orderCount)).toList();
+      final bids = (snapshot == null ? fund.marketDepth.bids : convert(snapshot.bids)).take(5).toList();
+      final asks = (snapshot == null ? fund.marketDepth.asks : convert(snapshot.asks)).take(5).toList();
+      return _MarketDepth(depth: FundMarketDepth(bids: bids, asks: asks,
+        totalBidQuantity: bids.where((x) => x.price > 0).fold<int>(0,(n,x)=>n+x.quantity),
+        totalAskQuantity: asks.where((x) => x.price > 0).fold<int>(0,(n,x)=>n+x.quantity)));
+    },
+  );
 }
 
 class _MarketDepth extends StatelessWidget {
@@ -418,7 +434,10 @@ class _MarketDepth extends StatelessWidget {
   final FundMarketDepth depth;
   @override
   Widget build(BuildContext context) {
-    final count = math.max(depth.bids.length, depth.asks.length);
+    const count = 5;
+    final hidden = PrivacyModeScope.of(context);
+    final maximum = math.max(1, [...depth.bids, ...depth.asks].fold<int>(0, (m, x) => math.max(m, x.quantity)));
+    FundDepthLevel? level(List<FundDepthLevel> levels, int i) => i < levels.length && levels[i].price > 0 ? levels[i] : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -447,23 +466,28 @@ class _MarketDepth extends StatelessWidget {
         ),
         const SizedBox(height: AppSpacing.sm),
         _DepthRow(
-          values: const ['Qty', 'Orders', 'Price', 'Price', 'Orders', 'Qty'],
+          values: const ['Orders', 'Qty', 'Bid', 'Ask', 'Qty', 'Orders'],
           header: true,
         ),
         const AppDivider(),
         for (var i = 0; i < count; i++)
           _DepthRow(
+            buyFraction: hidden ? 0 : (level(depth.bids,i)?.quantity ?? 0) / maximum,
+            sellFraction: hidden ? 0 : (level(depth.asks,i)?.quantity ?? 0) / maximum,
             values: [
-              i < depth.bids.length ? _integer(depth.bids[i].quantity) : '—',
-              i < depth.bids.length ? '${depth.bids[i].orderCount}' : '—',
-              i < depth.bids.length ? _money(depth.bids[i].price) : '—',
-              i < depth.asks.length ? _money(depth.asks[i].price) : '—',
-              i < depth.asks.length ? '${depth.asks[i].orderCount}' : '—',
-              i < depth.asks.length ? _integer(depth.asks[i].quantity) : '—',
+              level(depth.bids,i)?.orderCount.toString() ?? '—',
+              FundFormat.integer(level(depth.bids,i)?.quantity),
+              _money(level(depth.bids,i)?.price),
+              _money(level(depth.asks,i)?.price),
+              FundFormat.integer(level(depth.asks,i)?.quantity),
+              level(depth.asks,i)?.orderCount.toString() ?? '—',
             ],
           ),
         const AppDivider(),
         const SizedBox(height: AppSpacing.md),
+        if (level(depth.bids,0) != null && level(depth.asks,0) != null)
+          _ValueRow(label: 'Bid-ask spread', value: _money(depth.asks.first.price - depth.bids.first.price)),
+        const Text('Simulated five-level market depth'),
         _DepthImbalance(
           buyQuantity: depth.totalBidQuantity,
           sellQuantity: depth.totalAskQuantity,
@@ -474,13 +498,19 @@ class _MarketDepth extends StatelessWidget {
 }
 
 class _DepthRow extends StatelessWidget {
-  const _DepthRow({required this.values, this.header = false});
+  const _DepthRow({required this.values, this.header = false, this.buyFraction = 0, this.sellFraction = 0});
+  final double buyFraction, sellFraction;
   final List<String> values;
   final bool header;
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
-    child: Row(
+    child: Stack(children: [
+      if (!header) Positioned.fill(child: Row(children: [
+        Expanded(child: _DepthBar(fraction: buyFraction, color: context.appColors.buy)),
+        Expanded(child: _DepthBar(fraction: sellFraction, color: context.appColors.sell)),
+      ])),
+      Row(
       children: [
         for (var i = 0; i < values.length; i++)
           Expanded(
@@ -499,12 +529,25 @@ class _DepthRow extends StatelessWidget {
                         : SensitiveValueType.quantity,
                     textAlign: i < 3 ? TextAlign.left : TextAlign.right,
                     maxLines: 1,
-                    style: context.appTextStyles.financialCaption,
+                    style: context.appTextStyles.financialCaption.copyWith(color: i < 3 ? context.appColors.buy : context.appColors.sell),
                   ),
           ),
       ],
-    ),
+    ),]),
   );
+}
+
+class _DepthBar extends StatelessWidget {
+  const _DepthBar({required this.fraction, required this.color});
+  final double fraction;
+  final Color color;
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, constraints) => Align(
+    alignment: Alignment.centerLeft,
+    child: AnimatedContainer(duration: const Duration(milliseconds: 220),
+      width: constraints.maxWidth * fraction.clamp(0.0,1.0).toDouble(), height: constraints.maxHeight,
+      color: color.withAlpha(28)),
+  ));
 }
 
 class _DepthImbalance extends StatelessWidget {
@@ -521,7 +564,7 @@ class _DepthImbalance extends StatelessWidget {
     final total = buyQuantity + sellQuantity;
     final buyPercent = total == 0 ? 0.0 : buyQuantity / total * 100;
     final sellPercent = total == 0 ? 0.0 : sellQuantity / total * 100;
-    final buyFraction = total == 0 ? 0.5 : buyQuantity / total;
+    final buyFraction = total == 0 || PrivacyModeScope.of(context) ? 0.5 : buyQuantity / total;
 
     return Column(
       children: [
@@ -539,7 +582,7 @@ class _DepthImbalance extends StatelessWidget {
                   ),
                   const SizedBox(height: AppSpacing.xs),
                   SensitiveValueText(
-                    '${buyPercent.toStringAsFixed(0)}% (${_integer(buyQuantity)})',
+                    total == 0 ? '— (0)' : '${buyPercent.toStringAsFixed(0)}% (${_integer(buyQuantity)})',
                     maskedValue:
                         '${PrivacyMask.percentage} (${PrivacyMask.quantity})',
                     style: context.appTextStyles.tableValue,
@@ -559,7 +602,7 @@ class _DepthImbalance extends StatelessWidget {
                   ),
                   const SizedBox(height: AppSpacing.xs),
                   SensitiveValueText(
-                    '${sellPercent.toStringAsFixed(0)}% (${_integer(sellQuantity)})',
+                    total == 0 ? '— (0)' : '${sellPercent.toStringAsFixed(0)}% (${_integer(sellQuantity)})',
                     maskedValue:
                         '${PrivacyMask.percentage} (${PrivacyMask.quantity})',
                     style: context.appTextStyles.tableValue,

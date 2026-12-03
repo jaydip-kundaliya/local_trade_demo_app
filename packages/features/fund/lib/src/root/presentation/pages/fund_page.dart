@@ -17,6 +17,7 @@ class FundPage extends StatelessWidget {
       Expanded(child: FundContent(
         onBuy: () => navigator.openOrders(fundId: fundId, exchange: exchange, side: TradeSide.buy),
         onSell: () => navigator.openOrders(fundId: fundId, exchange: exchange, side: TradeSide.sell),
+        onViewRelated: () => navigator.openRelatedInstruments(fundId: fundId, exchange: exchange),
         onOpenFund: (id, ex) => navigator.openFund(fundId:id, exchange:ex, fullScreen:true),
       )),
     ]))),
