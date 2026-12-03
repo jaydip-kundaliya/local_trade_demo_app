@@ -10,6 +10,7 @@ import 'package:navigation_contract/navigation_contract.dart';
 import '../data/order_book_repository.dart';
 import 'order_book_cubit.dart';
 import 'order_book_format.dart';
+import 'financial_audit_sheet.dart';
 
 class OrderBookPage extends StatelessWidget {
   const OrderBookPage({required this.navigator, super.key});
@@ -75,14 +76,27 @@ class _OrderBookContentState extends State<_OrderBookContent> {
       return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         AppSectionHeader(title:o.symbol,subtitle:'${o.companyName} · ${o.exchange}',level:AppSectionHeaderLevel.page,trailing:IconButton(onPressed:()=>Navigator.pop(ctx),icon:const Icon(Icons.close,size:20))),
         const SizedBox(height:12),Expanded(child:ListView(padding:EdgeInsets.zero,children:[
-          AppCard(child:Column(children:[_line('Status',orderStatus(o.status)),_line('Side',o.side.toUpperCase()),_line('Order ID',o.id),_line('Exchange order ID',o.exchangeOrderId??'—'),_line('Segment',o.instrumentType),_line('Product',o.productType),_line('Type',orderType(o.orderType)),_line('Validity',o.validity),_line('Quantity','${o.quantity}',sensitive:true),_line('Filled','${o.filledQuantity}',sensitive:true),_line('Pending','${o.pendingQuantity}',sensitive:true),_line('Average price',cash(o.averagePrice),sensitive:true),_line('Limit price',cash(o.limitPrice),sensitive:true),_line('Trigger price',cash(o.triggerPrice),sensitive:true),_line('Order quote',cash(o.ltp),sensitive:true),_line('Executed value',cash(o.executionValuePaise/100),sensitive:true),_line('Created',timeLabel(o.createdAt)),_line('Updated',timeLabel(o.updatedAt)),if(o.rejectionReason!=null)_line('Rejection',o.rejectionReason!)])),
+          AppCard(child:Column(children:[_line('Status',orderStatus(o.status)),_line('Side',o.side.toUpperCase()),_line('Order ID',o.id),_line('Exchange order ID',o.exchangeOrderId??'—'),_line('Segment',o.instrumentType),_line('Product',o.productType),_line('Inventory scope',o.productScoped?'Product-specific':'Legacy pooled'),_line('Type',orderType(o.orderType)),_line('Validity',o.validity),_line('Quantity','${o.quantity}',sensitive:true),_line('Filled','${o.filledQuantity}',sensitive:true),_line('Pending','${o.pendingQuantity}',sensitive:true),_line('Average price',cash(o.averagePrice),sensitive:true),_line('Limit price',cash(o.limitPrice),sensitive:true),_line('Trigger price',cash(o.triggerPrice),sensitive:true),_line('Order quote',cash(o.ltp),sensitive:true),_line('Executed value',cash(o.executionValuePaise/100),sensitive:true),_line('Created',timeLabel(o.createdAt)),_line('Updated',timeLabel(o.updatedAt)),if(o.rejectionReason!=null)_line('Rejection',o.rejectionReason!)])),
+          const SizedBox(height:16),const AppSectionHeader(title:'Trading charges'),const SizedBox(height:8),
+          AppCard(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            _line('Original accepted-order estimate',cash(o.submittedFeeEstimatePaise == null ? null : o.submittedFeeEstimatePaise! / 100),sensitive:true),
+            _line('Actual charges so far',cash(o.actualChargesPaise / 100),sensitive:true),
+            if(o.finalFeeDifferencePaise != null)
+              _line('Actual minus original estimate',cash(o.finalFeeDifferencePaise! / 100),sensitive:true),
+            if(o.submittedFeeEstimatePaise == null)
+              const Text('Original estimate unavailable for this historical order.')
+            else if(OrderStore.isActive(o.status))
+              const Text('Actual charges may change as remaining quantities execute.')
+            else
+              const Text('The original estimate covers the submitted quantity and price. Amendments, partial fills, cancellation and execution prices may change actual charges.'),
+          ])),
           const SizedBox(height:16),const AppSectionHeader(title:'Order timeline'),const SizedBox(height:8),
           ..._timeline(o).map((e)=>ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.history,size:18),title:Text(e.$1),subtitle:Text(timeLabel(e.$2)))),
           if(o.history.isEmpty)const Text('Earlier events were not recorded; timeline is reconstructed from stored order and fills.'),
         ])),
         const SizedBox(height:8),Wrap(spacing:8,runSpacing:8,children:[
-          if(OrderStore.isActive(o.status))OutlinedButton(onPressed:state.busy?null:(){Navigator.pop(ctx);_cancel({o.id});},child:const Text('Cancel order')),
-          if(!PrivacyModeScope.of(context)&&OrderBookRepository.canAmend(o))FilledButton(onPressed:state.busy?null:(){Navigator.pop(ctx);_amend(o);},child:const Text('Modify')),
+          if(OrderStore.isActive(o.status))OutlinedButton(onPressed:state.busy||state.pending!=null?null:(){Navigator.pop(ctx);_cancel({o.id});},child:const Text('Cancel order')),
+          if(!PrivacyModeScope.of(context)&&OrderBookRepository.canAmend(o))FilledButton(onPressed:state.busy||state.pending!=null?null:(){Navigator.pop(ctx);_amend(o);},child:const Text('Modify')),
           if(!PrivacyModeScope.of(context)&&!OrderStore.isActive(o.status))FilledButton(onPressed:(){Navigator.pop(ctx);_newOrder(o);},child:const Text('Reorder')),
         ])
       ]);
@@ -109,6 +123,49 @@ class _OrderBookContentState extends State<_OrderBookContent> {
       if(ok==true && mounted)await cubit.run(()=>cubit.repository.amend(order,quantity:int.tryParse(q.text)??0,limit:double.tryParse(l.text),trigger:double.tryParse(t.text)));
     } finally {q.dispose();l.dispose();t.dispose();}
   }
+  Future<void> _dismissModification() async {
+    final cubit = context.read<OrderBookCubit>();
+    final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('Dismiss saved modification?'),
+      content: const Text('This clears the unfinished request only. It will not undo a committed amendment or cancellation.'),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep request')),
+        TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Dismiss'))],
+    ));
+    if (confirmed == true && mounted) await cubit.run(cubit.repository.dismissPendingModification);
+  }
+
+  Widget _pendingModification(OrderBookState state) {
+    final request = state.pending!;
+    final cubit = context.read<OrderBookCubit>();
+    final amendment = request.kind == 'amend';
+    final masked = PrivacyModeScope.of(context);
+    final retryDisabled = state.busy || (amendment && masked && !state.pendingCommitted);
+    return AppCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(state.pendingCommitted ? 'Committed order modification' : 'Unfinished order modification',
+        style: context.appTextStyles.cardTitle),
+      const SizedBox(height: 4),
+      Text(amendment ? 'Amend ${request.expected!.symbol}' : 'Cancel ${request.orderIds.length} order(s)'),
+      if (amendment) ...[
+        _line('Order ID', request.orderIds.single),
+        _line('New total quantity', '${request.quantity}', sensitive: true),
+        if (request.limit != null) _line('New limit', cash(request.limit), sensitive: true),
+        if (request.trigger != null) _line('New trigger', cash(request.trigger), sensitive: true),
+      ] else ...[
+        Text(request.orderIds.take(3).join(', '), style: context.appTextStyles.bodySecondary),
+        if (request.orderIds.length > 3) Text('And ${request.orderIds.length - 3} more orders'),
+      ],
+      Text(state.pendingCommitted ? 'The original request was committed. Acknowledging it will not execute it again.' :
+        'Retry the original request only. Changed orders cannot be amended using an outdated request. Dismissing will not undo any committed changes.',
+        style: context.appTextStyles.bodySecondary),
+      const SizedBox(height: 8),
+      Wrap(spacing: 8, runSpacing: 4, children: [
+        FilledButton(onPressed: retryDisabled ? null : () => cubit.run(cubit.repository.retryPendingModification),
+          child: Text(state.pendingCommitted ? 'Acknowledge' : 'Retry original request')),
+        TextButton(onPressed: state.busy ? null : _dismissModification, child: const Text('Dismiss request')),
+      ]),
+    ]));
+  }
+
   Future<void> _export(List<OrderDto> orders) async {
     if(PrivacyModeScope.of(context))return;
     final data = _tab==2 ? orders.map((o)=>o.copyWith(fills:o.executionFills.where((f)=>_dateMatches(f.executedAt,DateTime.now())).toList())).where((o)=>o.fills.isNotEmpty).toList() : orders;
@@ -123,15 +180,20 @@ class _OrderBookContentState extends State<_OrderBookContent> {
     } catch(e) { if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Unable to export CSV.'))); }
   }
   @override Widget build(BuildContext context)=>Scaffold(body:SafeArea(child:Padding(padding:AppSpacing.screenPadding,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    AppSectionHeader(title:'Orders',level:AppSectionHeaderLevel.page,trailing:Row(mainAxisSize:MainAxisSize.min,children:[IconButton(tooltip:'Filters',onPressed:_filters,icon:const Icon(Icons.tune,size:20)),IconButton(tooltip:'New order',onPressed:()=>_newOrder(),icon:const Icon(Icons.add,size:20))])),
+    AppSectionHeader(title:'Orders',level:AppSectionHeaderLevel.page,trailing:Row(mainAxisSize:MainAxisSize.min,children:[IconButton(tooltip:'Financial audit',onPressed:PrivacyModeScope.of(context)?null:()=>showModalBottomSheet<void>(context:context,isScrollControlled:true,builder:(_)=>const FinancialAuditSheet()),icon:const Icon(Icons.history,size:20)),IconButton(tooltip:'Filters',onPressed:_filters,icon:const Icon(Icons.tune,size:20)),IconButton(tooltip:'New order',onPressed:()=>_newOrder(),icon:const Icon(Icons.add,size:20))])),
     const SizedBox(height:AppSpacing.md),TextField(onChanged:(v)=>setState(()=>_query=v),decoration:const InputDecoration(prefixIcon:Icon(Icons.search),hintText:'Symbol, company or order ID')),
     const SizedBox(height:AppSpacing.md),Expanded(child:BlocListener<OrderBookCubit,OrderBookState>(listenWhen:(a,b)=>b.error!=null&&a.error!=b.error,listener:(context,state)=>ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(state.error!))),child:BlocBuilder<OrderBookCubit,OrderBookState>(builder:(context,state){
       final all=state.orders; final active=all.where((o)=>OrderStore.isActive(o.status)).length;
       final rows=all.where((o)=>_matches(o)&&(_tab==0?OrderStore.isActive(o.status):_tab==1?!OrderStore.isActive(o.status):o.executionFills.isNotEmpty)).toList()..sort((a,b)=>b.createdAt.compareTo(a.createdAt));
       final trades=<(OrderDto,OrderFill)>[for(final o in rows)for(final f in o.executionFills)if(_dateMatches(f.executedAt,DateTime.now()))(o,f)]..sort((a,b)=>b.$2.executedAt.compareTo(a.$2.executedAt));
       return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        if(state.pending!=null) ...[
+          ConstrainedBox(constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .38),
+            child: SingleChildScrollView(child: _pendingModification(state))),
+          const SizedBox(height:8),
+        ],
         Wrap(spacing:6,children:[for(final (i,label) in [(0,'Open ($active)'),(1,'Closed (${all.length-active})'),(2,'Trades (${all.fold<int>(0,(sum,o)=>sum+o.executionFills.length)})')])ChoiceChip(label:Text(label),selected:_tab==i,onSelected:(_)=>setState(()=>_tab=i))]),
-        Row(children:[Expanded(child:Text('${_tab==2?trades.length:rows.length} results',style:context.appTextStyles.bodySecondary)),if(_tab==0&&rows.isNotEmpty)TextButton(onPressed:state.busy?null:()=>_cancel(rows.map((o)=>o.id).toSet()),child:const Text('Cancel visible')),IconButton(tooltip:'Copy CSV',onPressed:PrivacyModeScope.of(context)?null:()=>_export(rows),icon:const Icon(Icons.file_download_outlined,size:20))]),
+        Row(children:[Expanded(child:Text('${_tab==2?trades.length:rows.length} results',style:context.appTextStyles.bodySecondary)),if(_tab==0&&rows.isNotEmpty)TextButton(onPressed:state.busy||state.pending!=null?null:()=>_cancel(rows.map((o)=>o.id).toSet()),child:const Text('Cancel visible')),IconButton(tooltip:'Copy CSV',onPressed:PrivacyModeScope.of(context)?null:()=>_export(rows),icon:const Icon(Icons.file_download_outlined,size:20))]),
         if(state.busy)const LinearProgressIndicator(),
         Expanded(child:state.loading?const Center(child:CircularProgressIndicator()):state.error!=null&&all.isEmpty?Center(child:TextButton(onPressed:context.read<OrderBookCubit>().load,child:const Text('Unable to load orders. Retry'))):(_tab==2?trades.isEmpty:rows.isEmpty)?const Center(child:Text('No matching orders or trades.')):ListView.separated(padding:EdgeInsets.zero,itemCount:_tab==2?trades.length:rows.length,separatorBuilder:(_,_)=>const SizedBox(height:8),itemBuilder:(context,index){
           final o=_tab==2?trades[index].$1:rows[index];final f=_tab==2?trades[index].$2:null;

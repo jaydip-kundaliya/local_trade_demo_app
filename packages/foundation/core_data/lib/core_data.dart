@@ -63,3 +63,20 @@ export 'src/order_execution/demo_market_rules.dart';
 export 'src/orderbook/api/orderbook_local_api_impl.dart';
 
 export 'src/live_price/models/instrument_market_snapshot.dart';
+
+export 'src/order_execution/demo_margin_policy.dart';
+
+export 'src/positions/models/position_valuation.dart';
+export 'src/positions/models/position_cost_basis.dart';
+export 'src/positions/models/position_inventory.dart';
+export 'src/order_execution/intraday_square_off.dart';
+export 'src/positions/models/product_position_audit.dart';
+
+export 'src/order_execution/demo_expiry_policy.dart';
+
+export 'src/order_execution/demo_expiry_history.dart';
+export 'src/order_execution/demo_basket_preview.dart';
+
+export 'src/order_execution/expiry_settlement.dart';
+
+export 'src/trading/api/observed_chart_history.dart';

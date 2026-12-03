@@ -20,6 +20,7 @@ class LightTradeStreamer(messenger: BinaryMessenger, private val random: Random 
         val marketKey: String, val fundId: String, val exchange: String,
         val assetType: String, val symbol: String, var currentLtpMinor: Long,
         var previousLtpMinor: Long, val previousCloseMinor: Long, val tickSizeMinor: Long,
+        val lowerCircuitMinor: Long? = null, val upperCircuitMinor: Long? = null,
         var lastUpdatedAt: Long = 0L, var sequence: Long = 0L,
     )
 
@@ -69,8 +70,16 @@ class LightTradeStreamer(messenger: BinaryMessenger, private val random: Random 
                 close == null || close <= 0 || tick == null || tick <= 0) {
                 result.error("invalid_subscription", "Invalid instrument seed.", id); return
             }
-            val aligned = max(tick, ((ltp + tick / 2) / tick) * tick)
-            seeds += InstrumentState(id, fundId.orEmpty(), exchange, assetType, symbol, aligned, aligned, close, tick)
+            val lower = (seed["lowerCircuitMinor"] as? Number)?.toLong()
+            val upper = (seed["upperCircuitMinor"] as? Number)?.toLong()
+            if ((lower == null) != (upper == null) ||
+                (lower != null && upper != null &&
+                    (lower <= 0 || upper < lower || lower % tick != 0L || upper % tick != 0L))) {
+                result.error("invalid_subscription", "Invalid circuit bounds.", id); return
+            }
+            val rawAligned = max(tick, ((ltp + tick / 2) / tick) * tick)
+            val aligned = if (lower != null && upper != null) rawAligned.coerceIn(lower, upper) else rawAligned
+            seeds += InstrumentState(id, fundId.orEmpty(), exchange, assetType, symbol, aligned, aligned, close, tick, lower, upper)
         }
         worker.execute {
             for (seed in seeds) {
@@ -114,7 +123,10 @@ class LightTradeStreamer(messenger: BinaryMessenger, private val random: Random 
             val maxTicks = if (state.assetType == "index" || state.assetType == "marketIndex") 4 else 8
             val requestedDelta = state.tickSizeMinor * (1 + random.nextInt(maxTicks))
             val delta = minOf(requestedDelta, max(state.tickSizeMinor, (previous / 200L / state.tickSizeMinor) * state.tickSizeMinor))
-            val next = when { roll < 15 -> previous; roll < 58 -> previous + delta; else -> max(state.tickSizeMinor, previous - delta) }
+            val proposed = when { roll < 15 -> previous; roll < 58 -> previous + delta; else -> max(state.tickSizeMinor, previous - delta) }
+            val lower = state.lowerCircuitMinor
+            val upper = state.upperCircuitMinor
+            val next = if (lower != null && upper != null) proposed.coerceIn(lower, upper) else proposed
             state.previousLtpMinor = previous; state.currentLtpMinor = next
             state.lastUpdatedAt = timestamp; state.sequence = sequence
             val change = next - state.previousCloseMinor

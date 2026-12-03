@@ -5,7 +5,6 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:injectable/injectable.dart';
 
 import '../../../domain/entities/price_candle.dart';
-import '../../../domain/entities/chart_session_seed.dart';
 import '../../../domain/repositories/fund_chart_repository.dart';
 import 'fund_chart_state.dart';
 
@@ -26,6 +25,7 @@ class FundChartBloc extends Bloc<FundChartEvent, FundChartState> {
   int? _lastSequence;
   DateTime? _lastTimestamp;
   DateTime? _expiry;
+  String _instrumentType = 'EQUITY';
   int _generation = 0;
   StreamSubscription<LivePriceBatch>? _subscription;
 
@@ -107,8 +107,8 @@ class FundChartBloc extends Bloc<FundChartEvent, FundChartState> {
     ).value;
     for (final tick in event.batch.updates) {
       if (tick.instrumentId != marketKey) continue;
-      if (DemoMarketRules.contractExpired(_expiry, tick.timestamp) ||
-          !DemoMarketRules.isOpen(tick.timestamp)) {
+      if (DemoMarketRules.contractUnavailable(_instrumentType, _expiry, tick.timestamp) ||
+          !DemoMarketRules.regularSession(tick.timestamp) || tick.timestamp.isAfter(DateTime.now())) {
         if (!state.liveUnavailable) emit(state.copyWith(liveUnavailable: true));
         continue;
       }
@@ -133,8 +133,9 @@ class FundChartBloc extends Bloc<FundChartEvent, FundChartState> {
       );
       if (isClosed || emit.isDone || generation != _generation) return;
       _expiry = snapshot.expiryDate;
+      _instrumentType = snapshot.instrumentType;
       final now = DateTime.now();
-      final expired = DemoMarketRules.contractExpired(_expiry, now);
+      final expired = DemoMarketRules.contractUnavailable(_instrumentType, _expiry, now);
       final cached = _livePrices.latestFor(snapshot.marketKey);
       final fresh = cached != null && DemoMarketRules.freshQuote(cached.timestamp, now);
       final quote = fresh ? cached!.ltpMinor : snapshot.latestLtpMinor;
@@ -142,49 +143,17 @@ class FundChartBloc extends Bloc<FundChartEvent, FundChartState> {
       final alignedQuote = (quote / tickSize).round().clamp(1, 1 << 40).toInt() * tickSize;
       _lastSequence = cached?.sequence;
       _lastTimestamp = cached?.timestamp;
-      var minutes = snapshot.intradayCandles;
-      var days = snapshot.dailyCandles;
-      final date = ChartMarketClock.sessionDate(now);
-      final regularSession = !expired && DemoMarketRules.tradingDay(date) &&
-          ChartMarketClock.withinSession(now);
-      final liveSession = !expired && DemoMarketRules.isOpen(now);
-      if (regularSession) {
-        final existing = minutes.where((c) => ChartMarketClock.sessionDate(c.startedAt) == date).toList();
-        final current = existing.isEmpty ? ChartSessionSeed.elapsedMinutes(
-          now: now,
-          openingMinor: snapshot.openingPriceMinor ?? snapshot.previousCloseMinor,
-          catalogueLtpMinor: snapshot.latestLtpMinor,
-          currentLtpMinor: alignedQuote,
-          tickSizeMinor: tickSize,
-          lotSize: snapshot.lotSize,
-          sessionVolume: snapshot.sessionVolume,
-        ) : existing;
-        if (current.isNotEmpty) {
-          if (existing.isEmpty) minutes = [...minutes, ...current];
-          days = [
-            ...days.where((c) => ChartMarketClock.sessionDate(c.startedAt) != date),
-            ChartSessionSeed.dailyFromMinutes(current),
-          ];
-        }
+      final minutes = snapshot.intradayCandles;
+      final days = snapshot.dailyCandles;
+      final liveSession = !expired && DemoMarketRules.regularSession(now);
+      if (minutes.isEmpty || days.isEmpty) {
+        throw const FormatException('No chart observations available.');
       }
-      // Do not seed a new candle on a weekend, holiday, after the regular
-      // session, or after a contract expires. The always-open development
-      // override intentionally still allows off-session live candles.
-      if (!liveSession && (minutes.isEmpty || days.isEmpty)) {
-        throw const FormatException('No completed chart session.');
-      }
-      final minute = CandleAggregator.seed(
-        candles: minutes,
-        ltpMinor: liveSession ? alignedQuote : minutes.last.closeMinor,
-        timestamp: liveSession ? now : minutes.last.startedAt,
-      );
-      final daily = CandleAggregator.seed(
-        candles: days,
-        ltpMinor: liveSession ? alignedQuote : days.last.closeMinor,
-        timestamp: liveSession ? now : days.last.startedAt,
-        bucket: CandleBucket.day,
-      );
-      final ltpMinor = liveSession ? alignedQuote : daily.active.closeMinor;
+      // Do not synthesize a session from catalogue prices. The next actual
+      // tick opens a new bucket; the last known observations remain visible.
+      final minute = CandleSeriesUpdate(historical: List.unmodifiable(minutes.take(minutes.length - 1)), active: minutes.last);
+      final daily = CandleSeriesUpdate(historical: List.unmodifiable(days.take(days.length - 1)), active: days.last);
+      final ltpMinor = liveSession && fresh ? alignedQuote : daily.active.closeMinor;
       emit(
         state.copyWith(
           status: FundChartStatus.loaded,
@@ -194,7 +163,7 @@ class FundChartBloc extends Bloc<FundChartEvent, FundChartState> {
           dailyActive: daily.active,
           latestLtpMinor: ltpMinor,
           lastTickDirection: liveSession && fresh ? cached!.direction : LivePriceDirection.flat,
-          liveUnavailable: !liveSession,
+          liveUnavailable: !liveSession || !fresh,
           clearError: true,
           symbol: snapshot.symbol,
         ),

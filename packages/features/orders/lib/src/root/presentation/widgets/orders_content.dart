@@ -13,6 +13,7 @@ import '../../../order_placement/presentation/widgets/order_instrument_header.da
 import '../../../order_placement/presentation/widgets/order_review.dart';
 import '../../../order_placement/presentation/widgets/order_ticket.dart';
 import 'order_placement_skeleton.dart';
+import '../../../order_placement/presentation/widgets/basket_order_page.dart';
 
 class OrdersContent extends StatelessWidget {
   const OrdersContent({required this.navigator, super.key});
@@ -22,7 +23,7 @@ class OrdersContent extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
     body: Column(
       children: [
-        _OrdersHeader(onBack: navigator.pop),
+        _OrdersHeader(onBack: navigator.pop, navigator: navigator),
         const AppDivider(),
         Expanded(
           child: SafeArea(
@@ -89,7 +90,7 @@ bool _bodyShouldRebuild(
   OrderPlacementState previous,
   OrderPlacementState current,
 ) {
-  if (previous.status != current.status || previous.reviewBeforeSubmit != current.reviewBeforeSubmit) return true;
+  if (previous.status != current.status || previous.reviewBeforeSubmit != current.reviewBeforeSubmit || previous.recoveringRequest != current.recoveringRequest) return true;
   if (previous.side != current.side) return true;
   if (previous.quantity != current.quantity) return true;
   if (previous.orderType != current.orderType) return true;
@@ -113,7 +114,8 @@ bool _bodyShouldRebuild(
 }
 
 class _OrdersHeader extends StatelessWidget {
-  const _OrdersHeader({required this.onBack});
+  const _OrdersHeader({required this.onBack, required this.navigator});
+  final AppNavigator navigator;
   final VoidCallback onBack;
 
   @override
@@ -127,7 +129,7 @@ class _OrdersHeader extends StatelessWidget {
         AppSpacing.md,
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        AppSectionHeader(title: 'Place Order', level: AppSectionHeaderLevel.page, trailing: IconButton(onPressed: onBack, icon: const Icon(Icons.close, size: 20), tooltip: 'Close')),
+        AppSectionHeader(title: 'Place Order', level: AppSectionHeaderLevel.page, trailing: Row(mainAxisSize: MainAxisSize.min, children: [IconButton(tooltip: 'Basket orders', icon: const Icon(Icons.playlist_add), onPressed: () { final state = context.read<OrderPlacementBloc>().state; if (!state.isPlacingOrder && !state.recoveringRequest) { BasketOrderPage.show(context, navigator); } }), IconButton(onPressed: onBack, icon: const Icon(Icons.close, size: 20), tooltip: 'Close')])),
         const SizedBox(height: AppSpacing.sm),
         const OrderInstrumentHeader(),
       ]),

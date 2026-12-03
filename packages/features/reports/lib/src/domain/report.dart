@@ -25,7 +25,9 @@ class _Inventory {
 
 /// Replay ALL earlier executions before applying report dates. Inventory identity
 /// and weighted-average rounding mirror the current long-only engine.
+/// Legacy fills retain the pooled cost and fee history.
 List<ReportFill> replayReports(List<OrderDto> orders) {
+  PositionInventory.validateScopedOrders(orders);
   final input = <(OrderDto, OrderFill, int)>[];
   for (final o in orders) {
     for (final (i, f) in o.executionFills.indexed) { input.add((o, f, i)); }
@@ -44,36 +46,41 @@ List<ReportFill> replayReports(List<OrderDto> orders) {
     if (f.quantity <= 0 || !f.price.isFinite || f.price < 0 || f.brokeragePaise < 0 || f.taxPaise < 0) {
       throw StateError('Invalid fill: ${o.id}');
     }
-    final key = MarketInstrumentKey(fundId: o.fundId, exchange: TradeExchange.parse(o.exchange)).value;
+    final key = PositionIdentity.forOrder(o).encoded;
     final position = inventory.putIfAbsent(key, _Inventory.new);
     final side = o.side.toLowerCase();
-    if (side == 'buy') {
-      position.qty += f.quantity;
-      position.cost += f.valuePaise;
+    if (side != 'buy' && side != 'sell') throw StateError('Unknown execution side: $side');
+    final buy = side == 'buy';
+    if (!buy && f.quantity > position.qty) throw StateError('Unsupported oversold history: $key');
+    final result = PositionCostBasis(quantity: position.qty, costPaise: position.cost)
+        .applyFill(isBuy: buy, units: f.quantity, valuePaise: f.valuePaise);
+    if (buy) {
       position.fees += f.chargesPaise;
       output.add(ReportFill(o, f, i, 0, 0));
-    } else if (side == 'sell') {
-      if (f.quantity > position.qty) throw StateError('Unsupported oversold history: $key');
-      final left = position.qty - f.quantity;
-      final costLeft = left == 0 ? 0 : (position.cost * left / position.qty).round();
-      final feesLeft = left == 0 ? 0 : (position.fees * left / position.qty).round();
-      output.add(ReportFill(o, f, i, position.cost - costLeft, position.fees - feesLeft));
-      position.qty = left;
-      position.cost = costLeft;
+    } else {
+      // Allocate entry fees separately, with the same exact half-up rounding
+      // convention as remaining cost. Exit fees are recorded on the fill.
+      final feesLeft = ((BigInt.from(position.fees) * BigInt.from(result.position.quantity) +
+          BigInt.from(position.qty ~/ 2)) ~/ BigInt.from(position.qty)).toInt();
+      output.add(ReportFill(o, f, i, position.cost - result.position.costPaise,
+          position.fees - feesLeft));
       position.fees = feesLeft;
-    } else { throw StateError('Unknown execution side: $side'); }
+    }
+    position.qty = result.position.quantity;
+    position.cost = result.position.costPaise;
   }
   return List.unmodifiable(output);
 }
 
 class TradingReport {
-  TradingReport(this.fills, this.wallet, this.start, this.end, {this.segment = 'All'});
+  TradingReport(this.fills, this.wallet, this.start, this.end, {this.segment = 'All', this.product = 'All'});
   final List<ReportFill> fills;
   final AccountFundsStorageDto wallet;
   final DateTime start, end;
-  final String segment;
+  final String segment, product;
   bool includes(DateTime d) => !d.isBefore(start) && !d.isAfter(end);
   bool matches(OrderDto o) {
+    if (product != 'All' && o.productType.toLowerCase() != product.toLowerCase()) return false;
     final t = o.instrumentType.toUpperCase();
     return segment == 'All' || (segment == 'Equity' && t == 'EQUITY') || (segment == 'Futures' && (t == 'FUTURE' || t == 'FUTURES')) || (segment == 'Options' && t != 'EQUITY' && t != 'FUTURE' && t != 'FUTURES');
   }
@@ -110,13 +117,52 @@ class TradingReport {
     // Quote all fields and neutralize spreadsheet formula injection in text.
     String cell(Object v) {
       var s = v.toString();
-      if (v is String && RegExp(r'^\s*[=+@-]').hasMatch(s)) s = "'$s";
+      if (v is String && RegExp(r'^(?:[\s\u0000-\u001f]*[=+@-]|[\t\r\n])').hasMatch(s)) s = "'$s";
       return '"${s.replaceAll('"','""')}"';
     }
     final lines = <List<Object>>[
-      ['Demo only','Order','Fill','Date IST','Symbol','Exchange','Segment','Side','Quantity','Price INR','Value INR','Gross realised INR','Brokerage INR','Demo tax INR','Period net INR','Journal'],
-      for(final f in rows) ['Paper trading',f.order.id,f.index+1,dateLabel(f.day),f.order.symbol,f.order.exchange,f.order.instrumentType,f.order.side,f.fill.quantity,f.fill.price,f.fill.valuePaise/100,f.gross/100,f.fill.brokeragePaise/100,f.fill.taxPaise/100,f.periodNet/100,notes[f.id]??''],
+      ['Demo only','Order','Fill','Date IST','Symbol','Exchange','Segment','Side','Quantity','Price INR','Value INR','Gross realised INR','Brokerage INR','Demo tax INR','Period net INR','Journal','Product','Inventory scope'],
+      for(final f in rows) ['Paper trading',f.order.id,f.index+1,dateLabel(f.day),f.order.symbol,f.order.exchange,f.order.instrumentType,f.order.side,f.fill.quantity,f.fill.price,f.fill.valuePaise/100,f.gross/100,f.fill.brokeragePaise/100,f.fill.taxPaise/100,f.periodNet/100,notes[f.id]??'',f.order.productType,f.order.productScoped?'Product':'Legacy pooled'],
     ];
     return lines.map((r)=>r.map(cell).join(',')).join('\r\n');
   }
+}
+
+/// A round trip is one inventory identity from zero to positive and back to zero.
+class ReportCycle {
+  const ReportCycle(this.order, this.opened, this.closed, this.net);
+  final OrderDto order;
+  final DateTime opened, closed;
+  final int net;
+}
+List<ReportCycle> reportCycles(List<ReportFill> fills) {
+  final active = <String, ({DateTime opened, int qty, int net})>{};
+  final cycles = <ReportCycle>[];
+  for (final f in fills) {
+    final key = PositionIdentity.forOrder(f.order).encoded;
+    final previous = active[key];
+    final qty = (previous?.qty ?? 0) + (f.buy ? f.fill.quantity : -f.fill.quantity);
+    final opened = previous?.opened ?? f.fill.executedAt;
+    final net = (previous?.net ?? 0) + f.periodNet;
+    if (qty < 0) throw StateError('Unsupported signed cycle');
+    if (qty == 0) {
+      cycles.add(ReportCycle(f.order, opened, f.fill.executedAt, net));
+      active.remove(key);
+    } else {
+      active[key] = (opened: opened, qty: qty, net: net);
+    }
+  }
+  return cycles;
+}
+class CycleMetrics {
+  CycleMetrics(TradingReport r): cycles = reportCycles(r.fills).where((c) => r.includes(reportDay(c.closed)) && r.matches(c.order)).toList();
+  final List<ReportCycle> cycles;
+  int get wins => cycles.where((c)=>c.net>0).length;
+  int get losses => cycles.where((c)=>c.net<0).length;
+  int get gains => cycles.where((c)=>c.net>0).fold(0,(n,c)=>n+c.net);
+  int get loss => cycles.where((c)=>c.net<0).fold(0,(n,c)=>n-c.net);
+  double? get winRate => cycles.isEmpty ? null : wins*100/cycles.length;
+  double? get profitFactor => loss==0 ? null : gains/loss;
+  int? get expectancy => cycles.isEmpty ? null : ((gains-loss)/cycles.length).round();
+  double? get meanHours => cycles.isEmpty ? null : cycles.fold<int>(0,(n,c)=>n+c.closed.difference(c.opened).inSeconds)/3600/cycles.length;
 }

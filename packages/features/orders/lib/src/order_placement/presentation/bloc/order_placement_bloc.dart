@@ -74,7 +74,7 @@ class OrderPlacementBloc
     on<OrderReviewRequested>(_review);
     on<OrderReviewCancelled>(
       (_, emit) => emit(
-        state.copyWith(status: OrderPlacementStatus.ready, clearError: true),
+        state.recoveringRequest ? state : state.copyWith(status: OrderPlacementStatus.ready, clearError: true),
       ),
     );
     on<OrderPlacementConfirmed>(_confirm);
@@ -100,6 +100,14 @@ class OrderPlacementBloc
     if (raw == null) return null;
     try {
       final saved = jsonDecode(raw) as Map<String, dynamic>;
+      final id = saved['requestId'];
+      if (id == null && saved['savedAt'] is String) {
+        final savedAt = DateTime.tryParse(saved['savedAt'] as String);
+        if (savedAt != null && DateTime.now().difference(savedAt) > const Duration(days: 7)) {
+          await _queueStorage(() async { await _draftStorage?.remove(_draftKey(fundId)); });
+          return null;
+        }
+      }
       if (!TradeExchange.values.any((v) => v.name == saved['exchange']) ||
           !OrderSide.values.any((v) => v.name == saved['side']) ||
           !TradeOrderType.values.any((v) => v.name == saved['orderType']) ||
@@ -108,15 +116,18 @@ class OrderPlacementBloc
           saved['quantity'] is! int ||
           (saved['requestId'] != null && saved['requestId'] is! String) ||
           (saved['limitPrice'] != null && saved['limitPrice'] is! num) ||
-          (saved['triggerPrice'] != null && saved['triggerPrice'] is! num)) return null;
+          (saved['triggerPrice'] != null && saved['triggerPrice'] is! num)) {
+        throw const FormatException('Invalid saved order ticket');
+      }
       return saved;
     }
-    on Object { return null; }
+    on Object { rethrow; }
   }
 
   Future<void> _saveRecovery(OrderDraft draft) async {
     await _queueStorage(() async { await _draftStorage?.setString(_draftKey(draft.instrument.id), jsonEncode({
       'requestId': draft.clientRequestId,
+      'savedAt': DateTime.now().toUtc().toIso8601String(),
       'exchange': draft.exchange.name,
       'side': draft.side.name,
       'quantity': draft.quantity,
@@ -157,7 +168,11 @@ class OrderPlacementBloc
     try {
       _settings = await _preferences?.getPreferences() ?? const AppPreferences();
       final loaded = await _repository.getInstrument(event.fundId);
-      final recovery = event.previousOrder == null ? await _readRecovery(event.fundId) : null;
+      final stored = await _readRecovery(event.fundId);
+      final saved = event.previousOrder == null || stored?['requestId'] != null ? stored : null;
+      // An explicit Portfolio action may replace an ordinary draft, but
+      // never bypass an unfinished idempotent submission.
+      final recovery = event.initialProduct != null && saved?['requestId'] == null ? null : saved;
       final recoveredExchange = TradeExchange.values.where((v) => v.name == recovery?['exchange']).firstOrNull ?? event.exchange;
       final exchange = loaded.availableExchanges.contains(recoveredExchange)
           ? recoveredExchange
@@ -169,28 +184,26 @@ class OrderPlacementBloc
       _positionSubscription ??= _repository.positionChanges.listen(
         (_) => add(const OrderPositionAvailabilityChanged()),
       );
-      final available = await _repository.getAvailableSellQuantity(
-        fundId: instrument.id,
-        exchange: exchange,
-      );
       final previous = event.previousOrder;
       final previousType = TradeOrderType.values.where((v) => v.name == previous?.orderType).firstOrNull;
-      final previousProduct = TradeProduct.values.where((v) => v.name == previous?.productType).firstOrNull;
+      final previousProduct = TradeProduct.values.where((v) =>
+          v.name == (previous?.productType ?? event.initialProduct)).firstOrNull;
       final previousValidity = OrderValidity.values.where((v) => v.name.toUpperCase() == previous?.validity.toUpperCase()).firstOrNull;
       var ready = OrderPlacementState(
           status: OrderPlacementStatus.ready,
           reviewBeforeSubmit: (await _draftStorage?.getString('order_review_preference_v1')) != 'false',
           instrument: instrument,
+          liveTick: cached,
           side: event.side == TradeSide.sell || (event.side == null && _settings.defaultOrderSide == DefaultOrderSide.sell) ? OrderSide.sell : OrderSide.buy,
           exchange: exchange,
           quantity: previous != null && previous.quantity > 0 && previous.quantity % instrument.quantityStep == 0 ? previous.quantity : instrument.quantityStep,
           product: previousProduct != null && instrument.allowedProducts.contains(previousProduct) ? previousProduct : _settings.defaultProductType == DefaultProductType.intraday && instrument.allowedProducts.contains(TradeProduct.intraday) ? TradeProduct.intraday : instrument.allowedProducts.first,
           orderType: previousType != null && instrument.allowedOrderTypes.contains(previousType) ? previousType : _settings.defaultOrderType == DefaultOrderType.limit ? TradeOrderType.limit : TradeOrderType.market,
           availableFunds: await _repository.getAvailableFunds(),
-          validity: previousValidity ?? OrderValidity.day,
+          validity: previousValidity ?? (DemoMarketRules.canSubmit('DAY', DateTime.now()) ? OrderValidity.day : OrderValidity.amo),
           limitPrice: previous?.limitPrice ?? instrument.ltp,
           triggerPrice: previous?.triggerPrice ?? instrument.ltp,
-          availableSellQuantity: available,
+          availableSellQuantity: 0,
         );
       if (recovery != null) {
         final savedType = TradeOrderType.values.byName(recovery['orderType'] as String);
@@ -198,8 +211,12 @@ class OrderPlacementBloc
         final savedQuantity = recovery['quantity'] as int;
         if (instrument.allowedOrderTypes.contains(savedType) && instrument.allowedProducts.contains(savedProduct) && savedQuantity > 0 && savedQuantity % instrument.quantityStep == 0) {
           _requestId = recovery['requestId'] as String?;
+          if (_requestId != null && (_requestId!.isEmpty || exchange.name != recovery['exchange'])) {
+            throw const FormatException('Unfinished order request cannot be safely restored.');
+          }
           ready = ready.copyWith(
             status: _requestId == null ? OrderPlacementStatus.ready : OrderPlacementStatus.review,
+            recoveringRequest: _requestId != null,
             side: OrderSide.values.byName(recovery['side'] as String),
             quantity: savedQuantity,
             orderType: savedType,
@@ -210,14 +227,18 @@ class OrderPlacementBloc
             clearLimitPrice: recovery['limitPrice'] == null,
             clearTriggerPrice: recovery['triggerPrice'] == null,
           );
+        } else if (recovery['requestId'] != null) {
+          throw const FormatException('Unfinished order request no longer matches the catalogue.');
         }
       }
-      emit(ready);
+      final available = await _repository.getAvailableSellQuantity(
+          fundId: instrument.id, exchange: exchange, product: ready.product.name);
+      emit(ready.copyWith(availableSellQuantity: available));
     } on Object {
       emit(
         OrderPlacementState(
           status: OrderPlacementStatus.error,
-          errorMessage: 'Unable to load instrument.',
+          errorMessage: 'Unable to load instrument or saved request. Existing recovery data has not been overwritten.',
         ),
       );
     }
@@ -227,6 +248,7 @@ class OrderPlacementBloc
     OrderExchangeChanged event,
     Emitter<OrderPlacementState> emit,
   ) {
+    if (state.recoveringRequest || state.isPlacingOrder || state.isAddingFunds) return;
     if (state.instrument?.availableExchanges.contains(event.exchange) ??
         false) {
       var instrument = state.instrument!.forExchange(event.exchange);
@@ -237,7 +259,9 @@ class OrderPlacementBloc
         state.copyWith(
           exchange: event.exchange,
           instrument: instrument,
-          clearLiveTick: true,
+          liveTick: cached,
+          clearLiveTick: cached == null,
+          availableSellQuantity: 0,
         ),
       );
       _watch(instrument);
@@ -250,7 +274,9 @@ class OrderPlacementBloc
     Emitter<OrderPlacementState> emit,
   ) {
     if (state.instrument?.allowedProducts.contains(event.product) ?? false) {
-      _edit(emit, state.copyWith(product: event.product));
+      if (state.product == event.product) return;
+      _edit(emit, state.copyWith(product: event.product, availableSellQuantity: 0));
+      add(const OrderPositionAvailabilityChanged());
     }
   }
 
@@ -261,7 +287,7 @@ class OrderPlacementBloc
   String? _requestId;
 
   void _edit(Emitter<OrderPlacementState> emit, OrderPlacementState next) {
-    if (state.isPlacingOrder || state.isAddingFunds) return;
+    if (state.isPlacingOrder || state.isAddingFunds || state.recoveringRequest) return;
     _requestId = null;
     final draft = next.draft;
     if (draft != null) {
@@ -299,15 +325,19 @@ class OrderPlacementBloc
             state.status != OrderPlacementStatus.failed)) {
       return;
     }
+    final wasRecovering = state.recoveringRequest;
     final initialDraft = state.draft;
-    final errors = _validate(state);
+    final latest = _livePrices?.latestFor(initialDraft?.instrument.marketKey ?? '');
+    final refreshed = latest == null || initialDraft == null ? state : state.copyWith(
+      instrument: initialDraft.instrument.withLivePrice(latest), liveTick: latest);
+    // A committed receipt must be recoverable even if the session or quote changed.
+    final errors = state.recoveringRequest ? <String, String>{} : _validate(refreshed);
     if (initialDraft == null || errors.isNotEmpty) {
       emit(
         state.copyWith(status: OrderPlacementStatus.ready, fieldErrors: errors),
       );
       return;
     }
-    final latest = _livePrices?.latestFor(initialDraft.instrument.marketKey);
     final draft = OrderDraft(
       clientRequestId: _requestId ??= const Uuid().v4(),
       instrument: latest == null ? initialDraft.instrument : initialDraft.instrument.withLivePrice(latest),
@@ -321,11 +351,14 @@ class OrderPlacementBloc
       triggerPrice: initialDraft.triggerPrice,
     );
     emit(
-      state.copyWith(status: OrderPlacementStatus.placing, clearError: true),
+      refreshed.copyWith(status: OrderPlacementStatus.placing, recoveringRequest: true, clearError: true),
     );
     try {
       // The authoritative serialized repository validates funds and holdings.
       // A separate preflight could incorrectly reject a retry of a committed ID.
+      if (_draftStorage == null) {
+        throw const OrderPlacementException('Durable order storage is unavailable.');
+      }
       await _saveRecovery(draft);
       final placed = await _repository.placeOrder(draft);
       // A failed cleanup is safe: replay uses the same persistent request ID.
@@ -333,19 +366,23 @@ class OrderPlacementBloc
       emit(
         state.copyWith(
           status: OrderPlacementStatus.success,
+          recoveringRequest: false,
           placedOrder: placed,
         ),
       );
     } on OrderPlacementException catch (error) {
-      emit(state.copyWith(status: OrderPlacementStatus.ready, fieldErrors: {'form': error.message}));
+      emit(wasRecovering ? state.copyWith(status: OrderPlacementStatus.error, recoveringRequest: true, errorMessage: error.message) : state.copyWith(status: OrderPlacementStatus.ready, recoveringRequest: false, fieldErrors: {'form': error.message}));
     } on AccountFundsException catch (error) {
+      if (wasRecovering) { emit(state.copyWith(status: OrderPlacementStatus.error, recoveringRequest: true, errorMessage: error.message)); return; }
       final available = await _repository.getAvailableFunds();
-      emit(state.copyWith(status: OrderPlacementStatus.failed, errorMessage: error.message,
+      emit(state.copyWith(status: OrderPlacementStatus.failed, recoveringRequest: false, errorMessage: error.message,
         availableFunds: available, requiredFunds: _bufferedBuyFunds(draft)));
     } on InsufficientPositionException catch (error) {
+      if (wasRecovering) { emit(state.copyWith(status: OrderPlacementStatus.error, recoveringRequest: true, errorMessage: error.message)); return; }
       emit(
         state.copyWith(
           status: OrderPlacementStatus.failed,
+          recoveringRequest: false,
           availableSellQuantity: error.availableQuantity,
           errorMessage: error.message,
         ),
@@ -354,8 +391,9 @@ class OrderPlacementBloc
     } on Object {
       emit(
         state.copyWith(
-          status: OrderPlacementStatus.failed,
-          errorMessage: 'Unable to place order.',
+          status: OrderPlacementStatus.error,
+          recoveringRequest: true,
+          errorMessage: 'Order acknowledgment is uncertain. Retry the original request; do not submit a replacement.',
         ),
       );
     }
@@ -445,7 +483,7 @@ class OrderPlacementBloc
     if (value.quantity <= 0) {
       errors['quantity'] = 'Quantity must be greater than 0.';
     } else if (instrument.isDerivative &&
-        value.quantity % instrument.lotSize != 0) {
+        !DemoMarketRules.validQuantity(value.quantity, instrument.lotSize)) {
       errors['quantity'] =
           'Quantity must be in multiples of ${instrument.lotSize}.';
     }
@@ -472,6 +510,25 @@ class OrderPlacementBloc
         instrument.tickSize,
         errors,
       );
+    }
+    final circuitListing = instrument.marketByExchange[value.exchange];
+    if (circuitListing != null && instrument.instrumentType == OrderInstrumentType.equity) {
+      bool withinCircuit(double? price) => price != null && DemoMarketRules.withinCircuit(
+          'EQUITY', price, circuitListing.previousClose, circuitListing.tickSize);
+      if (value.showsLimitPrice && !errors.containsKey('limitPrice') && !withinCircuit(value.limitPrice)) {
+        errors['limitPrice'] = 'Limit price is outside the simulated circuit band.';
+      }
+      if (value.showsTriggerPrice && !errors.containsKey('triggerPrice') && !withinCircuit(value.triggerPrice)) {
+        errors['triggerPrice'] = 'Trigger price is outside the simulated circuit band.';
+      }
+    }
+    if (!DemoMarketRules.canSubmit(value.validity.name, DateTime.now())) {
+      errors['form'] = 'Selected validity is unavailable in this simulated session.';
+    }
+    final tick = value.liveTick;
+    if (tick != null && (!DemoMarketRules.freshQuote(tick.timestamp, DateTime.now()) ||
+        !DemoMarketRules.validQuotePrice(tick.ltp))) {
+      errors['form'] = 'Live quote is stale or invalid. Wait for a fresh quote.';
     }
     if (value.validity == OrderValidity.ioc && value.showsTriggerPrice) {
       errors['form'] = 'IOC supports Market and Limit orders only.';
@@ -500,19 +557,31 @@ class OrderPlacementBloc
     return errors;
   }
 
+  int _availabilityRevision = 0;
+
   Future<void> _refreshAvailability(
     OrderPositionAvailabilityChanged event,
     Emitter<OrderPlacementState> emit,
   ) async {
     final instrument = state.instrument;
     final exchange = state.exchange;
+    final product = state.product;
     if (instrument == null || exchange == null) return;
-    final available = await _repository.getAvailableSellQuantity(
-      fundId: instrument.id,
-      exchange: exchange,
-    );
-    if (state.instrument?.id != instrument.id || state.exchange != exchange) return;
-    emit(state.copyWith(availableSellQuantity: available, availableFunds: await _repository.getAvailableFunds()));
+    final revision = ++_availabilityRevision;
+    bool current() => revision == _availabilityRevision &&
+        state.instrument?.id == instrument.id && state.exchange == exchange && state.product == product;
+    try {
+      final available = await _repository.getAvailableSellQuantity(
+        fundId: instrument.id, exchange: exchange, product: product.name,
+      );
+      final funds = await _repository.getAvailableFunds();
+      if (!current() || emit.isDone) return;
+      emit(state.copyWith(availableSellQuantity: available, availableFunds: funds));
+    } on Object {
+      if (current() && !emit.isDone) {
+        emit(state.copyWith(availableSellQuantity: 0, availableFunds: 0));
+      }
+    }
   }
 
   void _validatePrice(
@@ -526,12 +595,8 @@ class OrderPlacementBloc
       errors[key] = '$label must be greater than 0.';
       return;
     }
-    if (tick > 0) {
-      final units = value / tick;
-      if ((units - units.round()).abs() > 0.000001) {
-        errors[key] =
-            '$label must follow the ${FinancialFormatter.decimals(tick)} tick size.';
-      }
+    if (!DemoMarketRules.validPrice(value, tick)) {
+      errors[key] = '$label must follow the ${FinancialFormatter.decimals(tick)} tick size.';
     }
   }
 

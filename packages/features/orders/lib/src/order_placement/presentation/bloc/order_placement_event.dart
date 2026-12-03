@@ -13,11 +13,13 @@ final class OrderPlacementStarted extends OrderPlacementEvent {
     this.exchange = TradeExchange.nse,
     this.side,
     this.previousOrder,
+    this.initialProduct,
   });
   final String fundId;
   final TradeExchange exchange;
   final TradeSide? side;
   final OrderDto? previousOrder;
+  final String? initialProduct;
 }
 
 final class OrderSideChanged extends OrderPlacementEvent {

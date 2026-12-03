@@ -34,6 +34,23 @@ void main() {
       previous=next;
     }
   });
+  test('equity circuit boundary empties out-of-band depth levels', () {
+    final equity = funds.firstWhere((f) => f.instrumentType == 'EQUITY');
+    final band = DemoMarketRules.equityCircuitBand(equity.previousClose, equity.tickSize)!;
+    final simulation = InstrumentMarketSimulation(random: Random(2));
+    LivePriceTick quote(int price, int sequence) => LivePriceTick(
+      instrumentId: equity.id, symbol: equity.symbol, ltpMinor: price,
+      previousLtpMinor: price, previousCloseMinor: (equity.previousClose * 100).round(),
+      changeMinor: 0, changePercent: 0, direction: LivePriceDirection.flat,
+      timestamp: at.add(Duration(seconds: sequence)), sequence: sequence);
+    final top = simulation.advance(equity, quote(band.$2, 1), null)!;
+    expect(top.asks.length, 5);
+    for (final level in [...top.bids, ...top.asks].where((l) => l.quantity > 0)) {
+      expect((level.price * 100).round(), inInclusiveRange(band.$1, band.$2));
+    }
+    final invalid = quote(band.$2 + (equity.tickSize * 100).round(), 2);
+    expect(simulation.advance(equity, invalid, top), same(top));
+  });
   test('low price retains five empty bid slots without invalid quantity', () {
     final next=InstrumentMarketSimulation(random:Random(1)).advance(fund,tick(1,step),null)!;
     expect(next.bids.length,5); expect(next.totalBidQuantity,0); expect(next.spread,isNull);

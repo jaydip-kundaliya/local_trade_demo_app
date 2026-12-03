@@ -8,6 +8,7 @@ abstract interface class OrderPlacementRepository {
   Future<int> getAvailableSellQuantity({
     required String fundId,
     required TradeExchange exchange,
+    String? product,
   });
   Future<double> getAvailableFunds();
   Future<double> addFunds(double amount);

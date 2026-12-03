@@ -33,7 +33,7 @@ abstract interface class AppNavigator {
   void goToPortfolio();
   void goToProfile();
   Future<SearchResult?> openSearch({SearchRequest request = const SearchRequest()});
-  Future<void> openOrders({required String fundId, required TradeExchange exchange, TradeSide? side, OrderDto? previousOrder});
+  Future<void> openOrders({required String fundId, required TradeExchange exchange, TradeSide? side, OrderDto? previousOrder, String? initialProduct});
   Future<void> openFund({required String fundId, required TradeExchange exchange, bool fullScreen = false});
   Future<void> openRelatedInstruments({required String fundId, required TradeExchange exchange});
   Future<void> openOrderBook();

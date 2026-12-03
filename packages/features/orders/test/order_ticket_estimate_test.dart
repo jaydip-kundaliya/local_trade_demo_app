@@ -23,6 +23,11 @@ void main() {
     expect(draft(lot: 5).maximumQuantity(999, 0), 5);
     expect(draft(lot: 5, side: OrderSide.sell).maximumQuantity(0, 13), 10);
   });
+  test('limit preview preserves tick-aligned limit and exact gross', () {
+    expect(draft().indicativeExecutionPrice, 100);
+    expect(draft().indicativeGrossPaise, 100000);
+    expect(draft(price: 100.03).indicativeGrossPaise, isNull);
+  });
   test('invalid limit produces no affordable quantity', () {
     expect(draft(price: double.nan).maximumQuantity(1000, 0), 0);
   });

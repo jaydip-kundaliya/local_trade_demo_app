@@ -18,6 +18,7 @@ enum OrderPlacementStatus {
 class OrderPlacementState {
   const OrderPlacementState({
     this.reviewBeforeSubmit = true,
+    this.recoveringRequest = false,
     this.status = OrderPlacementStatus.initial,
     this.instrument,
     this.side = OrderSide.buy,
@@ -40,6 +41,7 @@ class OrderPlacementState {
   });
 
   final bool reviewBeforeSubmit;
+  final bool recoveringRequest;
   final OrderPlacementStatus status;
   final OrderInstrument? instrument;
   final OrderSide side;
@@ -89,6 +91,7 @@ class OrderPlacementState {
 
   OrderPlacementState copyWith({
     bool? reviewBeforeSubmit,
+    bool? recoveringRequest,
     OrderPlacementStatus? status,
     OrderInstrument? instrument,
     OrderSide? side,
@@ -116,6 +119,7 @@ class OrderPlacementState {
     bool clearLiveTick = false,
   }) => OrderPlacementState(
     reviewBeforeSubmit: reviewBeforeSubmit ?? this.reviewBeforeSubmit,
+    recoveringRequest: recoveringRequest ?? this.recoveringRequest,
     status: status ?? this.status,
     instrument: instrument ?? this.instrument,
     side: side ?? this.side,

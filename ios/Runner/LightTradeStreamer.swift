@@ -7,6 +7,7 @@ final class LightTradeStreamer: NSObject, FlutterStreamHandler {
     let assetType: String; let symbol: String
     var currentLtpMinor: Int64; var previousLtpMinor: Int64
     let previousCloseMinor: Int64; let tickSizeMinor: Int64
+    let lowerCircuitMinor: Int64?; let upperCircuitMinor: Int64?
     var lastUpdatedAt: Int64 = 0; var sequence: Int64 = 0
   }
 
@@ -55,10 +56,20 @@ final class LightTradeStreamer: NSObject, FlutterStreamHandler {
       let fundId = raw["fundId"] as? String ?? id
       let exchange = raw["exchange"] as? String ?? "NSE"
       let assetType = raw["assetType"] as? String ?? "equity"
-      let aligned = max(tick, ((ltp + tick / 2) / tick) * tick)
+      let lower = (raw["lowerCircuitMinor"] as? NSNumber)?.int64Value
+      let upper = (raw["upperCircuitMinor"] as? NSNumber)?.int64Value
+      if (lower == nil) != (upper == nil) {
+        result(FlutterError(code: "invalid_subscription", message: "Incomplete circuit bounds.", details: id)); return
+      }
+      if let lower, let upper, (lower <= 0 || upper < lower || lower % tick != 0 || upper % tick != 0) {
+        result(FlutterError(code: "invalid_subscription", message: "Invalid circuit bounds.", details: id)); return
+      }
+      var aligned = max(tick, ((ltp + tick / 2) / tick) * tick)
+      if let lower, let upper { aligned = min(upper, max(lower, aligned)) }
       seeds.append(InstrumentState(marketKey: id, fundId: fundId, exchange: exchange,
         assetType: assetType, symbol: symbol, currentLtpMinor: aligned,
-        previousLtpMinor: aligned, previousCloseMinor: close, tickSizeMinor: tick))
+        previousLtpMinor: aligned, previousCloseMinor: close, tickSizeMinor: tick,
+        lowerCircuitMinor: lower, upperCircuitMinor: upper))
     }
     queue.async { [weak self] in
       guard let self else { return }
@@ -103,7 +114,11 @@ final class LightTradeStreamer: NSObject, FlutterStreamHandler {
       let maxTicks: Int64 = (state.assetType == "index" || state.assetType == "marketIndex") ? 4 : 8
       let requested = state.tickSizeMinor * Int64.random(in: 1...maxTicks)
       let delta = min(requested, max(state.tickSizeMinor, (previous / 200 / state.tickSizeMinor) * state.tickSizeMinor))
-      let next = roll < 15 ? previous : (roll < 58 ? previous + delta : max(state.tickSizeMinor, previous - delta))
+      let proposed = roll < 15 ? previous : (roll < 58 ? previous + delta : max(state.tickSizeMinor, previous - delta))
+      let next: Int64
+      if let lower = state.lowerCircuitMinor, let upper = state.upperCircuitMinor {
+        next = min(upper, max(lower, proposed))
+      } else { next = proposed }
       state.previousLtpMinor = previous; state.currentLtpMinor = next; state.lastUpdatedAt = timestamp; state.sequence = sequence; sessionStates[id] = state
       let change = next - state.previousCloseMinor; let direction = next > previous ? "up" : (next < previous ? "down" : "flat")
       updates.append(["marketKey": state.marketKey, "instrumentId": state.marketKey,

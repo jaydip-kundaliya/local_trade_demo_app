@@ -45,6 +45,11 @@ class OrderReview extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: AppSpacing.xl),
+              if (state.recoveringRequest) ...[
+                const Text('Unfinished submission. Retry uses the original request ID, even if market conditions changed. Close this ticket to resume later.'),
+                const SizedBox(height: AppSpacing.md),
+              ],
+              if (state.errorMessage != null) Text(state.errorMessage!),
               OrderSummary(state: state),
               if (!buy) ...[
                 const SizedBox(height: AppSpacing.md),
@@ -55,7 +60,7 @@ class OrderReview extends StatelessWidget {
                 children: [
                   Expanded(
                     child: OutlinedButton(
-                      onPressed: state.isPlacingOrder ? null : onCancel,
+                      onPressed: state.isPlacingOrder || state.recoveringRequest ? null : onCancel,
                       child: const Text('Cancel'),
                     ),
                   ),
@@ -72,7 +77,7 @@ class OrderReview extends StatelessWidget {
                               dimension: 20,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
-                          : Text('Confirm ${buy ? 'Buy' : 'Sell'}'),
+                          : Text(state.recoveringRequest ? 'Retry original request' : 'Confirm ${buy ? 'Buy' : 'Sell'}'),
                     ),
                   ),
                 ],

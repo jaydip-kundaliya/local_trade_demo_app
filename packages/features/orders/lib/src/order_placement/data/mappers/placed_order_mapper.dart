@@ -7,9 +7,16 @@ import '../../domain/enums/order_enums.dart';
 abstract final class PlacedOrderMapper {
   static OrderDto toDto(PlacedOrder order, {String? requestFingerprint}) {
     final draft = order.draft;
+    final value = draft.estimatedOrderValue;
+    final scaled = value * 100;
+    if (!scaled.isFinite || scaled <= 0 || scaled > 9007199254740991) {
+      throw ArgumentError('Invalid accepted-order value.');
+    }
+    final estimate = OrderFill.chargesFor(scaled.round(), product: draft.product.name);
     return OrderDto(
       id: order.id,
       requestFingerprint: requestFingerprint,
+      submittedFeeEstimatePaise: estimate,
       fundId: draft.instrument.id,
       symbol: draft.instrument.symbol,
       companyName: draft.instrument.companyName,

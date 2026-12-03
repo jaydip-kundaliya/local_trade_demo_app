@@ -15,6 +15,7 @@ import 'company_details_section.dart';
 import 'derivatives/option_chain_section.dart';
 import 'fund_format.dart';
 import 'fund_insights.dart';
+import 'fund_disclosures.dart';
 
 class FundLoadedSections extends StatelessWidget {
   const FundLoadedSections({
@@ -56,6 +57,12 @@ class FundLoadedSections extends StatelessWidget {
                 _SectionCard(child: _LiveMarketDepth(fund: fund)),
                 const SizedBox(height: AppSpacing.lg),
                 _SectionCard(child: _MarketStats(fund: fund)),
+                const SizedBox(height: AppSpacing.lg),
+                FundRangeAndPerformance(fund: fund),
+                if (fund.instrumentType == FundInstrumentType.equity) ...[
+                  const SizedBox(height: AppSpacing.lg),
+                  FundFundamentals(fund: fund),
+                ],
                 if (fund.instrumentType == FundInstrumentType.future) ...[
                   const SizedBox(height: AppSpacing.lg),
                   _SectionCard(child: FutureContractDetails(fund: fund)),

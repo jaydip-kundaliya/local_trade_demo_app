@@ -39,13 +39,30 @@ final class FundChartRepositoryImpl implements FundChartRepository {
             ChartMarketClock.sessionClose(c.startedAt);
         return !end.isAfter(now);
       }
+      MockChartHistory? observed;
+      try {
+        observed = await ObservedChartHistory.instance.read(
+          MarketInstrumentKey(fundId: fundId, exchange: exchange).value, now);
+      } catch (_) {
+        ObservedChartHistory.instance.recordingFailed = true;
+      }
+      bool observedIncluded(PriceCandleDto c) =>
+        DemoMarketRules.regularSession(c.startedAt) &&
+        !DemoMarketRules.contractUnavailable(resolved.instrumentType, expiry, c.startedAt) &&
+        !c.startedAt.isAfter(now);
+      final minutes = ObservedChartHistory.merge(
+        history.minutes.where((c) => included(c, minute: true)),
+        (observed?.minutes ?? const <PriceCandleDto>[]).where(observedIncluded), daily: false);
+      final days = ObservedChartHistory.merge(
+        history.daily.where((c) => included(c, minute: false)),
+        (observed?.daily ?? const <PriceCandleDto>[]).where(observedIncluded), daily: true);
       return FundChartSnapshot(
         fundId: resolved.id,
         exchange: exchange,
         symbol: resolved.symbol,
         instrumentType: resolved.instrumentType,
-        intradayCandles: FundChartMapper.candles(history.minutes.where((c) => included(c, minute: true))),
-        dailyCandles: FundChartMapper.candles(history.daily.where((c) => included(c, minute: false))),
+        intradayCandles: FundChartMapper.candles(minutes),
+        dailyCandles: FundChartMapper.candles(days),
         latestLtpMinor: (resolved.ltp * 100).round(),
         previousCloseMinor: (resolved.previousClose * 100).round(),
         tickSizeMinor: (resolved.tickSize * 100).round().clamp(1, 1 << 30),

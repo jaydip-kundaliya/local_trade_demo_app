@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -8,7 +9,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:get_it/get_it.dart';
 import 'dart:convert';
+import 'package:flutter/services.dart';
+import '../../../domain/entities/chart_tools.dart';
+import '../../../domain/repositories/fund_chart_repository.dart';
 import '../../../domain/entities/advanced_chart.dart';
+import '../../../domain/entities/incremental_chart_indicators.dart';
 
 import '../../../domain/entities/price_candle.dart';
 import '../../bloc/fund_chart/fund_chart_bloc.dart';
@@ -68,13 +73,19 @@ class FundChartSkeleton extends StatelessWidget {
 }
 
 class _LiveChartBody extends StatefulWidget {
-  const _LiveChartBody({this.expanded = false, this.onBuy, this.onSell});
+  const _LiveChartBody({this.expanded = false, this.onBuy, this.onSell, this.initialView, this.onViewChanged});
   final bool expanded;
+  final _ChartView? initialView;
+  final ValueChanged<_ChartView>? onViewChanged;
   final VoidCallback? onBuy, onSell;
 
   @override
   State<_LiveChartBody> createState() => _LiveChartBodyState();
 }
+
+typedef _RangeView = ({double zoom, bool follow, DateTime? inspected, DateTime? rightAnchor});
+
+typedef _ChartView = ({Map<FundChartPeriod, _RangeView> ranges, double pan, double zoom, bool follow, DateTime? inspected, DateTime? rightAnchor, ChartStyle style, ChartIndicator indicator, int interval, int? period, bool volume, bool markers, bool crosshair, bool fit, bool extraSma, bool extraEma, int fast, int slow, int signal, List<ChartDrawing> drawings, int? level, List<FundChartSnapshot> comparisons});
 
 class _LiveChartBodyState extends State<_LiveChartBody> {
   final _paint = ValueNotifier<_ChartPaintFrame?>(null);
@@ -100,6 +111,127 @@ class _LiveChartBodyState extends State<_LiveChartBody> {
   bool _showTools = false;
   bool _fitIndicator = false;
   int? _drawing;
+  int? _indicatorPeriod;
+  DateTime? _inspectedTime, _rightAnchor;
+  bool _extraSma=false, _extraEma=false;
+  int _macdFast=12, _macdSlow=26, _macdSignal=9;
+  bool _landscape=false;
+  final List<ChartDrawing> _drawings=[];
+  final List<List<ChartDrawing>> _undo=[];
+  ChartAnchor? _firstAnchor;
+  final _rangeViews = <FundChartPeriod, _RangeView>{};
+  final _expandedStorage = PageStorageBucket();
+  bool _expanding = false;
+  static Future<void> _orientationQueue = Future<void>.value();
+  static Future<void> _setLandscape(bool landscape) {
+    return _orientationQueue = _orientationQueue.then((_) async {
+      try { await SystemChrome.setPreferredOrientations(landscape ? const [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight] : const <DeviceOrientation>[]); } catch (_) { /* Platform may not support rotation. */ }
+    });
+  }
+  _RangeView get _rangeView => (zoom:_zoom,follow:_trackingLive,inspected:_inspectedTime,rightAnchor:_rightAnchor);
+  _ChartView get _view => (ranges:Map.unmodifiable(_rangeViews), pan:_pan, zoom:_zoom, follow:_trackingLive,
+    inspected:_inspectedTime, rightAnchor:_rightAnchor, style:_style, indicator:_indicator,
+    interval:_interval, period:_indicatorPeriod, volume:_volume, markers:_markers,
+    crosshair:_crosshair, fit:_fitIndicator, extraSma:_extraSma, extraEma:_extraEma,
+    fast:_macdFast, slow:_macdSlow, signal:_macdSignal,
+    drawings:List.unmodifiable(_drawings), level:_drawing, comparisons:_comparisons);
+  void _applyView(_ChartView v) {
+    _rangeViews..clear()..addAll(v.ranges);
+    _pan=v.pan; _zoom=v.zoom; _trackingLive=v.follow; _inspectedTime=v.inspected;
+    _rightAnchor=v.rightAnchor; _style=v.style; _indicator=v.indicator; _interval=v.interval;
+    _indicatorPeriod=v.period; _volume=v.volume; _markers=v.markers; _crosshair=v.crosshair;
+    _fitIndicator=v.fit; _extraSma=v.extraSma; _extraEma=v.extraEma;
+    _macdFast=v.fast; _macdSlow=v.slow; _macdSignal=v.signal;
+    _drawings..clear()..addAll(v.drawings); _drawing=v.level; _comparisons=v.comparisons;
+  }
+  String get _drawingsKey => '$_drawingKey.tools.v2';
+  List<FundChartSnapshot> _comparisons=const [];
+  bool _loadingComparison=false;
+  List<FundChartSnapshot>? _comparisonCacheSource;
+  int? _comparisonCacheInterval;
+  List<List<PriceCandle>> _comparisonCache=const [];
+  List<List<PriceCandle>> _comparisonSeries(bool intraday) {
+    final interval=intraday?_interval:1440;
+    if(!identical(_comparisonCacheSource,_comparisons) || _comparisonCacheInterval!=interval) {
+      _comparisonCacheSource=_comparisons; _comparisonCacheInterval=interval;
+      _comparisonCache=[for(final c in _comparisons) AdvancedChart.aggregate(intraday?c.intradayCandles:c.dailyCandles,intraday?_interval:1)];
+    }
+    return _comparisonCache;
+  }
+  List<PriceCandle>? _cachedHistory, _aggregated, _aggregatedHistory;
+  PriceCandle? _cachedActive;
+  int? _cachedInterval;
+  List<PriceCandle> _series(FundChartState state) {
+    final history=state.period.isIntraday ? state.minuteHistorical : state.dailyHistorical;
+    final active=state.visibleActive;
+    final interval=state.period.isIntraday ? _interval : 1;
+    if (identical(history,_cachedHistory) && active==_cachedActive && interval==_cachedInterval && _aggregated!=null) return _aggregated!;
+    if(!identical(history,_cachedHistory) || interval!=_cachedInterval || _aggregatedHistory==null) {
+      _aggregatedHistory=AdvancedChart.aggregate(history,interval);
+    }
+    _cachedHistory=history; _cachedActive=active; _cachedInterval=interval;
+    return _aggregated=AdvancedChart.appendActive(_aggregatedHistory!,active,interval);
+  }
+  Future<void> _chooseComparison() async {
+    if (_loadingComparison) return;
+    setState(() => _loadingComparison=true);
+    try {
+      final funds=await GetIt.I<TradingLocalApi>().getFunds();
+      if (!mounted) return;
+      final state=context.read<FundChartBloc>().state;
+      final chosen=await showDialog<List<({String id, TradeExchange exchange})>>(context:context,
+        builder: (context) => _ComparisonPicker(funds:funds, primaryId:state.fundId,
+          primaryExchange:state.exchange, initial:[for(final c in _comparisons) (id:c.fundId, exchange:c.exchange)]));
+      if (!mounted || chosen==null) return;
+      final repository=GetIt.I<FundChartRepository>();
+      final results=await Future.wait([for(final c in chosen) repository.getChartData(fundId:c.id,exchange:c.exchange)]);
+      if (!mounted) return;
+      setState(() => _comparisons=List.unmodifiable(results));
+      widget.onViewChanged?.call(_view);
+    } catch (_) {
+      if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Comparison history unavailable.')));
+    } finally { if(mounted) setState(() => _loadingComparison=false); }
+  }
+  void _rememberDrawings() {
+    _undo.add(List.of(_drawings));
+    if(_undo.length>20) _undo.removeAt(0);
+  }
+  Future<void> _persistDrawings() async {
+    try { await GetIt.I<KeyValueStorage>().setString(_drawingsKey,jsonEncode([for(final d in _drawings) d.toJson()])); } catch (_) {}
+  }
+  ChartAnchor? get _anchor {
+    final c=_ohlc.value;
+    return c==null || c.closeMinor<=0 ? null : ChartAnchor(c.startedAt,c.closeMinor);
+  }
+  void _editDrawing(VoidCallback edit) {
+    _rememberDrawings(); setState(edit); _publish(context.read<FundChartBloc>().state); unawaited(_persistDrawings());
+  }
+  void _addDrawing(ChartDrawingKind kind) {
+    final anchor=_anchor;
+    if(anchor==null || _drawings.length>=30) return;
+    final single=kind==ChartDrawingKind.horizontal || kind==ChartDrawingKind.vertical;
+    if(!single && _firstAnchor==null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Set the first anchor, then inspect a second candle.'))); return;
+    }
+    final first=single ? anchor : _firstAnchor!;
+    _editDrawing(() { _drawings.add(ChartDrawing(kind,first,anchor)); _firstAnchor=null; });
+  }
+  Future<void> _manageDrawings() async {
+    await showDialog<void>(context:context,builder:(dialogContext)=>StatefulBuilder(builder:(context,refresh)=>AlertDialog(
+      title:const Text('Saved drawings'), content:SizedBox(width:320,height:math.min(320.0,MediaQuery.sizeOf(dialogContext).height*.42),child:ListView(children:[
+        for(var i=0;i<_drawings.length;i++) ListTile(title:Text(_drawings[i].kind.name),
+          subtitle:Text('Tap to move end to inspected candle · ${ChartMarketClock.ist(_drawings[i].first.time)} IST'),
+          onTap:() { final anchor=_anchor; if(anchor==null)return; final d=_drawings[i];
+            final single=d.kind==ChartDrawingKind.horizontal || d.kind==ChartDrawingKind.vertical;
+            _editDrawing(()=>_drawings[i]=ChartDrawing(d.kind,single?anchor:d.first,anchor)); refresh((){}); },
+          trailing:IconButton(tooltip:'Delete',icon:const Icon(Icons.delete_outline),onPressed:(){_editDrawing(()=>_drawings.removeAt(i));refresh((){});}))
+      ])), actions:[TextButton(onPressed:()=>Navigator.pop(dialogContext),child:const Text('Close'))])));
+  }
+
+  String get _drawingKey {
+    final state = context.read<FundChartBloc>().state;
+    return 'fund.chart.level.v1.${state.fundId}.${state.exchange.code}';
+  }
   Future<void> _loadOrders() async {
     try {
       final store=GetIt.I<OrderStore>();
@@ -118,13 +250,27 @@ class _LiveChartBodyState extends State<_LiveChartBody> {
   Future<void> _restore() async {
     try {
       final raw = await GetIt.I<KeyValueStorage>().getString(_prefsKey);
-      if (!mounted || raw == null) return;
+      final level = await GetIt.I<KeyValueStorage>().getString(_drawingKey);
+      final drawings = await GetIt.I<KeyValueStorage>().getString(_drawingsKey);
+      if (!mounted) return;
+      _drawing = int.tryParse(level ?? '');
+      if(drawings!=null) {
+        try { _drawings..clear()..addAll((jsonDecode(drawings) as List).take(30).map((v)=>ChartDrawing.fromJson(Map<String,dynamic>.from(v as Map)))); } catch (_) { _drawings.clear(); }
+      }
+      if (raw == null) { setState((){}); _publish(context.read<FundChartBloc>().state); return; }
       final data = jsonDecode(raw) as Map<String,dynamic>;
       setState(() {
         _style = ChartStyle.values.byName(data['style'] as String);
         _indicator = ChartIndicator.values.byName(data['indicator'] as String);
         _interval = [1,5,15,30,60].contains(data['interval']) ? data['interval'] as int : 1;
         _volume = data['volume'] != false;
+        _markers = data['markers'] != false;
+        _crosshair = data['crosshair'] != false;
+        _extraSma=data['extraSma']==true; _extraEma=data['extraEma']==true;
+        final fast=data['macdFast'], slow=data['macdSlow'], signal=data['macdSignal'];
+        if(fast is int && slow is int && signal is int && fast>=2 && slow>fast && slow<=200 && signal>=2 && signal<=200) { _macdFast=fast; _macdSlow=slow; _macdSignal=signal; }
+        final p = data['indicatorPeriod'];
+        _indicatorPeriod = p is int && p >= 2 && p <= 200 ? p : null;
       });
       final range = FundChartPeriod.values.byName(data['period'] as String);
       context.read<FundChartBloc>().add(FundChartPeriodChanged(range));
@@ -136,8 +282,19 @@ class _LiveChartBodyState extends State<_LiveChartBody> {
       await GetIt.I<KeyValueStorage>().setString(_prefsKey,jsonEncode({
         'style':_style.name,'indicator':_indicator.name,'interval':_interval,'volume':_volume,
         'period':context.read<FundChartBloc>().state.period.name,
+        'markers':_markers,'crosshair':_crosshair,'indicatorPeriod':_indicatorPeriod,
+        'extraSma':_extraSma,'extraEma':_extraEma,'macdFast':_macdFast,'macdSlow':_macdSlow,'macdSignal':_macdSignal,
       }));
     } catch (_) { /* chart remains usable without persistence */ }
+  }
+  Future<void> _saveLevel() async {
+    try {
+      final storage = GetIt.I<KeyValueStorage>();
+      final key = _drawingKey;
+      final level = _drawing;
+      if (level == null) { await storage.remove(key); }
+      else { await storage.setString(key, level.toString()); }
+    } catch (_) { /* Drawing remains available in the current view. */ }
   }
   void _changed(VoidCallback action) {
     setState(action);
@@ -145,26 +302,35 @@ class _LiveChartBodyState extends State<_LiveChartBody> {
     unawaited(_save());
   }
   Future<void> _expand() async {
+    if (_expanding) return;
+    _expanding = true;
     final bloc = context.read<FundChartBloc>();
-    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (routeContext) => BlocProvider.value(
+    final initial = _view;
+    var returned = initial;
+    final oldPeriod=bloc.state.period;
+    try { await Navigator.of(context).push(MaterialPageRoute<void>(builder: (routeContext) => BlocProvider.value(
       value: bloc, child: Scaffold(body: SafeArea(child: Padding(
         padding: AppSpacing.screenPadding, child: Column(children: [
           AppSectionHeader(title:'Advanced chart', subtitle:bloc.state.symbol, level:AppSectionHeaderLevel.page, trailing:IconButton(onPressed: () => Navigator.of(routeContext).pop(),icon:const Icon(Icons.close,size:20))),
-          Expanded(child: SingleChildScrollView(child: _LiveChartBody(expanded:true,onBuy:widget.onBuy,onSell:widget.onSell))),
+          Expanded(child: PageStorage(bucket:_expandedStorage, child: SingleChildScrollView(key:const PageStorageKey<String>('expanded-chart-scroll'), child: _LiveChartBody(expanded:true,onBuy:widget.onBuy,onSell:widget.onSell,initialView:initial,onViewChanged:(v)=>returned=v)))),
         ]),
       ))),
     )));
-    if(mounted) await _restore();
+    } finally {
+      await _setLandscape(false);
+      _expanding=false;
+    }
+    if(mounted) { setState(() { _applyView(returned); if(oldPeriod!=bloc.state.period) _period=bloc.state.period; }); _publish(bloc.state); }
   }
 
   @override
   void initState() {
     super.initState();
     _painter = _CandlestickPainter(_paint);
-    unawaited(_restore());
+    if(widget.initialView != null) { _applyView(widget.initialView!); _period=context.read<FundChartBloc>().state.period; } else { unawaited(_restore()); }
     _loadOrders();
     _subscription = context.read<FundChartBloc>().stream.listen((state) {
-      if (!mounted) return;
+      if (!mounted || _expanding) return;
       final changed = _period != state.period;
       _publish(state);
       if (changed) unawaited(_save());
@@ -191,29 +357,46 @@ class _LiveChartBodyState extends State<_LiveChartBody> {
   void _publish(FundChartState state, {bool forceTheme = false}) {
     if (state.status != FundChartStatus.loaded) return;
     if (_period != null && _period != state.period) {
+      _rangeViews[_period!] = _rangeView;
+      final previous = _rangeViews[state.period];
       _inspectedIndex = null;
-      _trackingLive = true;
+      _inspectedTime = previous == null ? _inspectedTime : previous.inspected;
+      _rightAnchor = previous == null ? _rightAnchor : previous.rightAnchor;
+      _trackingLive = previous?.follow ?? _trackingLive;
       _pan = 0;
-      _zoom = 1;
+      _zoom = previous?.zoom ?? _zoom;
     }
     _period = state.period;
     final colors = context.appColors;
     final private = PrivacyModeScope.of(context);
-    final candles = AdvancedChart.aggregate([
-      ...(state.period.isIntraday ? state.minuteHistorical : state.dailyHistorical),
-      if (state.visibleActive != null) state.visibleActive!,
-    ], state.period.isIntraday ? _interval : 1);
+    final candles = _series(state);
     final requestedStart = state.period.isIntraday
         ? AdvancedChart.intradayVisibleStart(candles)
         : AdvancedChart.dailyVisibleStart(candles.length, state.period.dailyHistoricalLookback);
-    final historicalStart = AdvancedChart.visibleStart(
+    final historicalStart = _indicator==ChartIndicator.macd
+        ? (_fitIndicator && !private && candles.length>_macdSlow+_macdSignal-2 ? math.max(requestedStart,_macdSlow+_macdSignal-2) : requestedStart) : AdvancedChart.visibleStart(
       requestedStart: requestedStart,
       candleCount: candles.length,
       indicator: _indicator,
       fitIndicator: _fitIndicator && !private,
+      period: _indicatorPeriod,
     );
-    if (_inspectedIndex != null && _inspectedIndex! >= candles.length - historicalStart) {
-      _inspectedIndex = null;
+    int? locate(DateTime? time) {
+      if(time==null)return null;
+      final target=state.period.isIntraday ? (_interval==1?time:ChartMarketClock.intervalStart(time,_interval)) : ChartMarketClock.sessionDate(time);
+      final index=candles.indexWhere((c)=>(state.period.isIntraday ? c.startedAt : ChartMarketClock.sessionDate(c.startedAt))==target);
+      return index>=historicalStart ? index-historicalStart : null;
+    }
+    _inspectedIndex=locate(_inspectedTime);
+    if(!_trackingLive && _rightAnchor!=null) {
+      final right=locate(_rightAnchor);
+      if(right!=null) {
+        _pan=ChartViewport.panForRight(length:candles.length-historicalStart,zoom:_zoom,right:right);
+      }
+    }
+    final viewport = ChartViewport.forSeries(length:candles.length-historicalStart,zoom:_zoom,followLive:_trackingLive,pan:_pan);
+    if (_inspectedIndex != null && (_inspectedIndex! < viewport.start || _inspectedIndex! >= viewport.end)) {
+      _inspectedIndex=null;
     }
     final inspected = _inspectedIndex;
     final absoluteIndex = inspected == null ? null : historicalStart + inspected;
@@ -225,6 +408,8 @@ class _LiveChartBodyState extends State<_LiveChartBody> {
       active: null,
       style: _style,
       indicator: _indicator,
+      indicatorPeriod: _indicatorPeriod,
+      interval:_interval, extraSma:_extraSma, extraEma:_extraEma, macdFast:_macdFast, macdSlow:_macdSlow, macdSignal:_macdSignal, drawings:List.unmodifiable(_drawings),
       showVolume: _volume,
       drawing: _drawing,
       markers: !_markers ? const [] : [for(final order in _orders)
@@ -252,6 +437,7 @@ class _LiveChartBodyState extends State<_LiveChartBody> {
         fontSize: 10,
       ),
     );
+    widget.onViewChanged?.call(_view);
     if (forceTheme || _paint.value == null || !_paint.value!.samePaint(frame)) {
       _paint.value = frame;
     }
@@ -308,7 +494,7 @@ class _LiveChartBodyState extends State<_LiveChartBody> {
     _trackingLive = true;
     _pan = 0;
     _zoom = 1;
-    _inspectedIndex = null;
+    _inspectedIndex = null; _inspectedTime=null; _rightAnchor=null;
     _publish(context.read<FundChartBloc>().state);
   }
 
@@ -331,6 +517,10 @@ class _LiveChartBodyState extends State<_LiveChartBody> {
                   builder: (context, unavailable) => Text(unavailable ? 'Last known' : 'Demo market',
                     style: context.appTextStyles.financialCaption))
               : TextButton(onPressed: _resetView, child: const Text('Go live'))),
+          if(widget.expanded) IconButton(tooltip:'Toggle landscape',icon:const Icon(Icons.screen_rotation),onPressed:() async {
+            setState(()=>_landscape=!_landscape);
+            await _setLandscape(_landscape);
+          }),
           if (!widget.expanded) IconButton(tooltip: 'Full screen', onPressed: _expand,
             icon: const Icon(Icons.fullscreen, size: 20)),
         ]),
@@ -342,7 +532,7 @@ class _LiveChartBodyState extends State<_LiveChartBody> {
               value: period.isIntraday ? _interval : 1440,
               values: period.isIntraday ? const [1,5,15,30,60] : const [1440],
               label: (n) => n == 1440 ? '1D' : n == 60 ? '1h' : '${n}m',
-              onChanged: period.isIntraday ? (v) => _changed(() { _interval=v; _inspectedIndex=null; }) : null)),
+              onChanged: period.isIntraday ? (v) => _changed(() { _interval=v; }) : null)),
             const SizedBox(width: 4),
             Expanded(flex: 3, child: _selector<ChartStyle>(value: _style, values: ChartStyle.values,
               label: (v) => switch(v) { ChartStyle.candle => 'Candles', ChartStyle.line => 'Line', ChartStyle.area => 'Area', ChartStyle.ohlc => 'OHLC' },
@@ -350,7 +540,7 @@ class _LiveChartBodyState extends State<_LiveChartBody> {
             const SizedBox(width: 4),
             Expanded(flex: 4, child: _selector<ChartIndicator>(value: _indicator, values: ChartIndicator.values,
               label: (v) => v == ChartIndicator.none ? 'Indicators' : v == ChartIndicator.bollinger ? 'Bollinger' : v.name.toUpperCase(),
-              onChanged: (v) => _changed(() { _indicator=v; _inspectedIndex=null; _pan=0; _trackingLive=true; }))),
+              onChanged: (v) => _changed(() { _indicator=v; }))),
             const SizedBox(width: 4),
             _tool(Icons.bar_chart, 'Volume', () => _changed(() => _volume=!_volume), selected: _volume),
             const SizedBox(width: 4),
@@ -359,20 +549,42 @@ class _LiveChartBodyState extends State<_LiveChartBody> {
         ),
         if (_showTools) Wrap(spacing: 4, runSpacing: 0, children: [
           FilterChip(label: const Text('Crosshair'), selected: _crosshair, onSelected: (v) {
-            setState(() { _crosshair=v; if (!v) _inspectedIndex=null; });
-            _publish(context.read<FundChartBloc>().state);
+            _changed(() { _crosshair=v; if (!v) { _inspectedIndex=null; _inspectedTime=null; } });
           }),
           FilterChip(label: const Text('Trades'), selected: _markers, onSelected: (v) {
-            setState(() => _markers=v); _publish(context.read<FundChartBloc>().state, forceTheme:true);
+            _changed(() => _markers=v); _publish(context.read<FundChartBloc>().state, forceTheme:true);
           }),
           FilterChip(label: const Text('Price level'), selected: _drawing != null, onSelected: (v) {
             setState(() => _drawing=v ? _ohlc.value?.closeMinor : null);
             _publish(context.read<FundChartBloc>().state);
+            unawaited(_saveLevel());
           }),
           FilterChip(label: const Text('Fit indicator'), selected: _fitIndicator,
             onSelected: _indicator == ChartIndicator.none ? null : (v) {
               _changed(() { _fitIndicator=v; _inspectedIndex=null; _pan=0; _zoom=1; _trackingLive=true; });
             }),
+          if (_indicator != ChartIndicator.none && _indicator != ChartIndicator.macd)
+            PopupMenuButton<int>(tooltip: 'Indicator period',
+              onSelected: (p) => _changed(() => _indicatorPeriod = p == 0 ? null : p),
+              itemBuilder: (_) => [for (final p in [0, 5, 10, 14, 20, 30, 50, 100, 200])
+                PopupMenuItem(value: p, child: Text(p == 0 ? 'Default period' : '$p candles'))],
+              child: Padding(padding: const EdgeInsets.all(8), child: Text('Period: ${_indicatorPeriod ?? (_indicator == ChartIndicator.rsi ? 14 : 20)}'))),
+          FilterChip(label:const Text('SMA 20 overlay'),selected:_extraSma,onSelected:(v)=>_changed(()=>_extraSma=v)),
+          FilterChip(label:const Text('EMA 20 overlay'),selected:_extraEma,onSelected:(v)=>_changed(()=>_extraEma=v)),
+          if(_indicator==ChartIndicator.macd) PopupMenuButton<int>(tooltip:'MACD configuration',
+            onSelected:(v)=>_changed(() { if(v==0){_macdFast=12;_macdSlow=26;_macdSignal=9;} else if(v==1){_macdFast=6;_macdSlow=13;_macdSignal=5;} else {_macdFast=19;_macdSlow=39;_macdSignal=9;} }),
+            itemBuilder:(_)=>const [PopupMenuItem(value:0,child:Text('12 / 26 / 9')),PopupMenuItem(value:1,child:Text('6 / 13 / 5')),PopupMenuItem(value:2,child:Text('19 / 39 / 9'))],
+            child:Padding(padding:const EdgeInsets.all(8),child:Text('MACD $_macdFast/$_macdSlow/$_macdSignal'))),
+          if(!PrivacyModeScope.of(context)) ...[
+            TextButton(onPressed:_loadingComparison?null:_chooseComparison,child:Text(_loadingComparison?'Loading…':'Compare (${_comparisons.length})')),
+            if(widget.expanded) ...[
+              TextButton(onPressed:()=>setState(()=>_firstAnchor=_anchor),child:Text(_firstAnchor==null?'Set first anchor':'First anchor set')),
+              PopupMenuButton<ChartDrawingKind>(tooltip:'Add drawing at inspected candle',onSelected:_addDrawing,
+                itemBuilder:(_)=>[for(final k in ChartDrawingKind.values) PopupMenuItem(value:k,child:Text(k.name))],child:const Padding(padding:EdgeInsets.all(8),child:Text('Add drawing'))),
+              TextButton(onPressed:_manageDrawings,child:Text('Drawings (${_drawings.length})')),
+              TextButton(onPressed:_undo.isEmpty?null:(){setState(()=>_drawings..clear()..addAll(_undo.removeLast()));_publish(context.read<FundChartBloc>().state);unawaited(_persistDrawings());},child:const Text('Undo')),
+            ],
+          ],
           TextButton(onPressed: _resetView, child: const Text('Reset zoom')),
         ]),
         const SizedBox(height: 8),
@@ -385,7 +597,7 @@ class _LiveChartBodyState extends State<_LiveChartBody> {
         ),
         const SizedBox(height: AppSpacing.sm),
         SizedBox(
-          height: (widget.expanded ? 420.0 : 300.0) +
+          height: (widget.expanded ? (MediaQuery.sizeOf(context).height * .65).clamp(240.0, 650.0).toDouble() : 300.0) +
               (!PrivacyModeScope.of(context) && (_indicator == ChartIndicator.rsi || _indicator == ChartIndicator.macd) ? 130.0 : 0.0),
           width: double.infinity,
           child: LayoutBuilder(builder: (context, constraints) {
@@ -395,6 +607,7 @@ class _LiveChartBodyState extends State<_LiveChartBody> {
               details.localPosition.dx,
               _chartWidth,
             ),
+            onLongPressStart: (details) => _inspect(details.localPosition.dx, _chartWidth),
             onLongPressMoveUpdate: (details) => _inspect(
               details.localPosition.dx,
               _chartWidth,
@@ -403,18 +616,29 @@ class _LiveChartBodyState extends State<_LiveChartBody> {
               _trackingLive = true;
               _pan = 0;
               _zoom = 1;
-              _inspectedIndex = null;
+              _inspectedIndex = null; _inspectedTime=null; _rightAnchor=null;
               _publish(context.read<FundChartBloc>().state);
             },
             onScaleStart: (_) => _gestureZoom = _zoom,
             onScaleUpdate: (details) {
+              final oldFrame=_paint.value;
               _zoom = (_gestureZoom * details.scale).clamp(1.0, 6.0);
               final dragged = details.focalPointDelta.dx.abs() >= 0.8;
               if (dragged) {
-                _pan += details.focalPointDelta.dx;
+                _rightAnchor=null;
+                final oldViewport=oldFrame==null ? null : ChartViewport.forSeries(length:oldFrame.length,zoom:oldFrame.zoom,followLive:oldFrame.followLive,pan:oldFrame.pan);
+                final slot=oldViewport==null || oldViewport.count==0 ? 8.0 : _chartWidth/oldViewport.count;
+                _pan += details.focalPointDelta.dx / slot * 8.0;
+                if(oldFrame!=null) _pan=_pan.clamp(0.0, math.max(0,oldFrame.length-1)*8.0).toDouble();
                 _trackingLive = false;
               }
               _publish(context.read<FundChartBloc>().state);
+              final frame=_paint.value;
+              if(frame!=null && frame.length>0 && !_trackingLive) {
+                final v=ChartViewport.forSeries(length:frame.length,zoom:frame.zoom,followLive:false,pan:frame.pan);
+                _rightAnchor=frame.at(v.end-1).startedAt;
+                widget.onViewChanged?.call(_view);
+              }
             },
             child: RepaintBoundary(
               child: CustomPaint(
@@ -427,7 +651,7 @@ class _LiveChartBodyState extends State<_LiveChartBody> {
         ValueListenableBuilder<_ChartPaintFrame?>(valueListenable: _paint,
           builder: (context, frame, _) {
             if (frame == null || frame.private) return const SizedBox.shrink();
-            final required = AdvancedChart.firstCompleteIndex(frame.indicator);
+            final required = frame.indicator==ChartIndicator.macd ? frame.macdSlow+frame.macdSignal-2 : AdvancedChart.firstCompleteIndex(frame.indicator, period: frame.indicatorPeriod);
             final missing = math.max(0, required - frame.historicalStart);
             final period = _period;
             final requestedStart = frame.isIntraday
@@ -447,6 +671,24 @@ class _LiveChartBodyState extends State<_LiveChartBody> {
               child: Text(message, style: context.appTextStyles.financialCaption),
             );
           }),
+        if(_comparisons.isNotEmpty && !PrivacyModeScope.of(context))
+          ValueListenableBuilder<_ChartPaintFrame?>(valueListenable:_paint,builder:(context,frame,_) {
+            if(frame==null || frame.private || frame.length==0)return const SizedBox.shrink();
+            final viewport=ChartViewport.forSeries(length:frame.length,zoom:frame.zoom,followLive:frame.followLive,pan:frame.pan);
+            final primary=[for(var i=viewport.start;i<viewport.end;i++)frame.at(i)];
+            final series=_comparisonSeries(frame.isIntraday);
+            final values=ChartComparison.normalize(primary,series,intraday:frame.isIntraday);
+            return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Text('Comparison · recorded history · % from common observation',style:context.appTextStyles.financialCaption),
+              Wrap(spacing:8,children:[for(var i=0;i<values.length;i++) Text(i==0?'Primary': '${_comparisons[i-1].symbol} ${_comparisons[i-1].exchange.code}',style:TextStyle(color:_comparisonColors[i]))]),
+              if(values.first.every((v)=>v==null)) const Text('No shared observation in visible range.') else
+                SizedBox(height:150,width:double.infinity,child:LayoutBuilder(builder:(context,constraints)=>GestureDetector(onTapUp:(d)=>_inspect(d.localPosition.dx,math.max(1.0,constraints.maxWidth-52)),onLongPressStart:(d)=>_inspect(d.localPosition.dx,math.max(1.0,constraints.maxWidth-52)),onLongPressMoveUpdate:(d)=>_inspect(d.localPosition.dx,math.max(1.0,constraints.maxWidth-52)),child:CustomPaint(painter:_ComparisonPainter(values,frame.axis,frame.inspectedIndex==null?null:frame.inspectedIndex!-viewport.start),child:const SizedBox.expand())))),
+            ]);
+          }),
+        Text(ObservedChartHistory.instance.recordingFailed
+          ? 'History recording interrupted; observed data may have gaps.'
+          : 'Simulated fixture + recorded ticks. Unobserved intervals are omitted; daily observations may be partial.',
+          style: context.appTextStyles.financialCaption),
         Divider(height: 12, color: context.appColors.divider),
         BlocSelector<FundChartBloc, FundChartState, FundChartPeriod>(
           selector: (state) => state.period,
@@ -480,7 +722,7 @@ class _LiveChartBodyState extends State<_LiveChartBody> {
           const SizedBox(width: 4),
           _tool(Icons.info_outline, 'Data information', () => showDialog<void>(context: context,
             builder: (dialogContext) => AlertDialog(title: const Text('Chart data'),
-              content: const Text('Fictional OHLCV history, plus elapsed-session simulation and observed live ticks. Earlier sessions and 33 initial daily observations are reserved for indicator warm-up. All shows chartable history, not the hidden seed bars. The 1D chart shows the latest IST session. Derivative ranges are limited by fictional listing and expiry dates. Volume includes simulated historical quantities and observed live trades.'),
+              content: const Text('Fictional OHLCV history, plus recorded observed live ticks. Earlier sessions and 33 initial daily observations are reserved for indicator warm-up. All shows chartable history, not the hidden seed bars. The 1D chart shows the latest IST session. Derivative ranges are limited by fictional listing and expiry dates. Volume includes simulated historical quantities and observed live trades.'),
               actions: [TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('Close'))]))),
         ]),
         const SizedBox(height: 8),
@@ -500,6 +742,7 @@ class _LiveChartBodyState extends State<_LiveChartBody> {
     final viewport = ChartViewport.forSeries(length: frame.length, zoom: frame.zoom,
       followLive: frame.followLive, pan: frame.pan);
     _inspectedIndex = viewport.indexAt(x, width);
+    _inspectedTime=frame.at(_inspectedIndex!).startedAt;
     _publish(context.read<FundChartBloc>().state);
   }
 }
@@ -541,6 +784,8 @@ class _ChartPaintFrame {
   const _ChartPaintFrame({
     required this.style,
     required this.indicator,
+    required this.indicatorPeriod,
+    required this.interval, required this.extraSma,required this.extraEma,required this.macdFast,required this.macdSlow,required this.macdSignal,required this.drawings,
     required this.showVolume,
     required this.drawing,
     required this.markers,
@@ -565,6 +810,11 @@ class _ChartPaintFrame {
 
   final ChartStyle style;
   final ChartIndicator indicator;
+  final int? indicatorPeriod;
+  final int interval;
+  final bool extraSma,extraEma;
+  final int macdFast,macdSlow,macdSignal;
+  final List<ChartDrawing> drawings;
   final bool showVolume;
   final int? drawing;
   final List<({DateTime time,bool buy,int price})> markers;
@@ -595,10 +845,10 @@ class _ChartPaintFrame {
   }
 
   bool samePaint(_ChartPaintFrame other) =>
-      style == other.style && indicator == other.indicator && showVolume == other.showVolume && drawing == other.drawing &&
-      markers.length == other.markers.length &&
-      historical.length == other.historical.length &&
-      (historical.isEmpty || historical.last == other.historical.last) &&
+      style == other.style && indicator == other.indicator && indicatorPeriod == other.indicatorPeriod && showVolume == other.showVolume && drawing == other.drawing &&
+      interval==other.interval && extraSma==other.extraSma && extraEma==other.extraEma && macdFast==other.macdFast && macdSlow==other.macdSlow && macdSignal==other.macdSignal && listEquals(drawings,other.drawings) &&
+      listEquals(markers, other.markers) &&
+      listEquals(historical, other.historical) &&
       historicalStart == other.historicalStart &&
       active == other.active &&
       latestLtpMinor == other.latestLtpMinor &&
@@ -627,6 +877,25 @@ class _CandlestickPainter extends CustomPainter {
   final List<TextPainter> _yLabels = [];
   final List<TextPainter> _xLabels = [];
   TextPainter? _ltpLabel;
+  IncrementalChartIndicators? _indicatorCache;
+  ChartIndicator? _cachedIndicator;
+  int? _cachedPeriod;
+
+  (int,int,int)? _cachedMacd;
+  final _smaCache=IncrementalChartIndicators(ChartIndicator.sma);
+  final _emaCache=IncrementalChartIndicators(ChartIndicator.ema);
+  List<double?> _smaOverlay=const [], _emaOverlay=const [];
+
+  List<List<double?>> _lines(_ChartPaintFrame frame) {
+    if (frame.private) return const [];
+    if (_indicatorCache==null || _cachedIndicator != frame.indicator || _cachedPeriod != frame.indicatorPeriod || _cachedMacd!=(frame.macdFast,frame.macdSlow,frame.macdSignal)) {
+      _indicatorCache=IncrementalChartIndicators(frame.indicator,period:frame.indicatorPeriod,fast:frame.macdFast,slow:frame.macdSlow,signal:frame.macdSignal);
+      _cachedMacd=(frame.macdFast,frame.macdSlow,frame.macdSignal);
+      _cachedIndicator=frame.indicator;
+      _cachedPeriod=frame.indicatorPeriod;
+    }
+    return _indicatorCache!.update(frame.historical);
+  }
 
   void dispose() {
     for (final label in _yLabels) {
@@ -652,9 +921,10 @@ class _CandlestickPainter extends CustomPainter {
         frame.historical.skip(frame.historicalStart + start).take(end - start).any((c) => c.volume > 0) ? 38.0 : 0.0;
     final oscillatorHeight = oscillator && !frame.private ? 130.0 : 0.0;
     // Calculate over all available candles, then index into the visible range.
-    final lines = frame.private ? <List<double?>>[] : AdvancedChart.indicatorLines(
-      frame.indicator, frame.historical.map((c) => c.closeMinor.toDouble()).toList(),
-    );
+    final lines = _lines(frame);
+    if(!frame.private && frame.extraSma) _smaOverlay=_smaCache.update(frame.historical).first;
+    if(!frame.private && frame.extraEma) _emaOverlay=_emaCache.update(frame.historical).first;
+    final overlays=<List<double?>>[if(!frame.private && frame.extraSma && frame.indicator!=ChartIndicator.sma) _smaOverlay, if(!frame.private && frame.extraEma && frame.indicator!=ChartIndicator.ema) _emaOverlay];
     final accent = frame.axis.computeLuminance() > .35 ? const Color(0xFF58C6EE) : const Color(0xFF007EAA);
     const gold = Color(0xFFCF932D);
     const violet = Color(0xFF9178DB);
@@ -674,8 +944,8 @@ class _CandlestickPainter extends CustomPainter {
       minP = math.min(minP, ltp);
       maxP = math.max(maxP, ltp);
     }
-    if (!oscillator) {
-      for (final line in lines) {
+    {
+      for (final line in [...overlays, if(!oscillator) ...lines]) {
         for (var i = start; i < end; i++) {
           final v = line[frame.historicalStart + i];
           if (v == null || !v.isFinite) continue;
@@ -771,11 +1041,11 @@ class _CandlestickPainter extends CustomPainter {
       final index = selected != null && selected >= start && selected < end ? selected : end - 1;
       String number(double? v) => v == null ? '—' : (isRsi ? v : v / 100).toStringAsFixed(2);
       final names = switch (frame.indicator) {
-        ChartIndicator.sma => ['SMA (20)'],
-        ChartIndicator.ema => ['EMA (20)'],
-        ChartIndicator.bollinger => ['BB (20, 2) mid', 'U', 'L'],
-        ChartIndicator.rsi => ['RSI (14)'],
-        ChartIndicator.macd => ['MACD (12,26,9)', 'Signal', 'Hist'],
+        ChartIndicator.sma => ['SMA (${frame.indicatorPeriod??20})'],
+        ChartIndicator.ema => ['EMA (${frame.indicatorPeriod??20})'],
+        ChartIndicator.bollinger => ['BB (${frame.indicatorPeriod??20}, 2) mid', 'U', 'L'],
+        ChartIndicator.rsi => ['RSI (${frame.indicatorPeriod??14})'],
+        ChartIndicator.macd => ['MACD (${frame.macdFast},${frame.macdSlow},${frame.macdSignal})', 'Signal', 'Hist'],
         _ => <String>[],
       };
       final colors = switch (frame.indicator) {
@@ -844,6 +1114,37 @@ class _CandlestickPainter extends CustomPainter {
       legend.dispose();
     }
     if(!frame.private){
+      canvas.save(); canvas.clipRect(plot);
+      for(final line in overlays) {
+        final path=Path(); var started=false;
+        for(var i=start;i<end;i++) { final v=line[frame.historicalStart+i];
+          if(v==null || !v.isFinite){started=false;continue;}
+          final x=viewport.center(i,plot.width), y=plot.top+(maxP-v)/range*plot.height;
+          if(started){path.lineTo(x,y);}else{path.moveTo(x,y);started=true;}
+        }
+        canvas.drawPath(path,Paint()..color=(identical(line,_smaOverlay)?gold:accent)..style=PaintingStyle.stroke..strokeWidth=1.3);
+      }
+      double? xForAnchor(ChartAnchor a) {
+        final date=ChartMarketClock.sessionDate(a.time);
+        for(var i=0;i<frame.length;i++) {
+          final time=frame.at(i).startedAt;
+          if(frame.isIntraday ? time==(frame.interval==1?a.time:ChartMarketClock.intervalStart(a.time,frame.interval)) : ChartMarketClock.sessionDate(time)==date) return viewport.center(i,plot.width);
+        }
+        return null;
+      }
+      double yForAnchor(ChartAnchor a)=>plot.top+(maxP-a.price)/range*plot.height;
+      final pen=Paint()..color=violet..strokeWidth=1.4..style=PaintingStyle.stroke;
+      for(final d in frame.drawings) {
+        final x1=xForAnchor(d.first), x2=xForAnchor(d.second), y1=yForAnchor(d.first), y2=yForAnchor(d.second);
+        switch(d.kind) {
+          case ChartDrawingKind.horizontal: canvas.drawLine(Offset(0,y1),Offset(plot.right,y1),pen); break;
+          case ChartDrawingKind.vertical: if(x1!=null)canvas.drawLine(Offset(x1,plot.top),Offset(x1,plot.bottom),pen); break;
+          case ChartDrawingKind.trend: if(x1!=null && x2!=null)canvas.drawLine(Offset(x1,y1),Offset(x2,y2),pen); break;
+          case ChartDrawingKind.rectangle: if(x1!=null && x2!=null)canvas.drawRect(Rect.fromPoints(Offset(x1,y1),Offset(x2,y2)),pen); break;
+          case ChartDrawingKind.fibonacci: if(x1!=null && x2!=null) {for(final ratio in ChartDrawing.fibLevels){final y=y1+(y2-y1)*ratio;canvas.drawLine(Offset(math.min(x1,x2),y),Offset(math.max(x1,x2),y),pen);}} break;
+        }
+      }
+      canvas.restore();
       final drawing=frame.drawing;
       if(drawing!=null && drawing>=minP && drawing<=maxP){
         final y=plot.top+(maxP-drawing)/range*plot.height;
@@ -852,7 +1153,7 @@ class _CandlestickPainter extends CustomPainter {
       for(final marker in frame.markers){
         for(var i=start;i<end;i++){
           final candle=frame.at(i);
-          final endTime=i+1<frame.length?frame.at(i+1).startedAt:candle.startedAt.add(frame.isIntraday?const Duration(hours:1):const Duration(days:1));
+          final endTime=frame.isIntraday ? candle.startedAt.add(Duration(minutes:frame.interval)) : ChartMarketClock.dayStart(candle.startedAt).add(const Duration(days:1));
           if(marker.time.isBefore(candle.startedAt)||!marker.time.isBefore(endTime))continue;
           // Mark the actual execution price only when it is within the visible scale.
           if(marker.price<minP||marker.price>maxP)break;
@@ -942,4 +1243,82 @@ class _CandlestickPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+const _comparisonColors = <Color>[Color(0xFF29A8D1), Color(0xFFE0A23D), Color(0xFF9178DB), Color(0xFF18A979)];
+
+class _ComparisonPicker extends StatefulWidget {
+  const _ComparisonPicker({required this.funds, required this.primaryId,
+    required this.primaryExchange, required this.initial});
+  final List<FundDto> funds;
+  final String? primaryId;
+  final TradeExchange primaryExchange;
+  final List<({String id, TradeExchange exchange})> initial;
+  @override
+  State<_ComparisonPicker> createState() => _ComparisonPickerState();
+}
+
+class _ComparisonPickerState extends State<_ComparisonPicker> {
+  late final Set<({String id, TradeExchange exchange})> _selected=widget.initial.toSet();
+  String _query='';
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Compare up to 3 listings'),
+    scrollable: false,
+    content: SizedBox(width:420,height:math.min(360.0, MediaQuery.sizeOf(context).height*.42),child:Column(children:[
+      TextField(decoration:const InputDecoration(hintText:'Search instrument'),onChanged:(v)=>setState(()=>_query=v.trim().toLowerCase())),
+      Expanded(child:ListView(children:[
+        for(final fund in widget.funds.where((f)=>'${f.symbol} ${f.companyName}'.toLowerCase().contains(_query)))
+          for(final exchange in fund.availableExchanges)
+            if(fund.id!=widget.primaryId || exchange!=widget.primaryExchange)
+              CheckboxListTile(title:Text('${fund.symbol} · ${exchange.code}'),
+                value:_selected.contains((id:fund.id,exchange:exchange)),
+                onChanged:!_selected.contains((id:fund.id,exchange:exchange)) && _selected.length>=3 ? null : (v)=>setState(() {
+                  final key=(id:fund.id,exchange:exchange);
+                  if(v==true){_selected.add(key);}else{_selected.remove(key);}
+                })),
+      ])),
+    ])),
+    actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Cancel')),
+      TextButton(onPressed:()=>Navigator.pop(context,_selected.toList()),child:const Text('Apply'))],
+  );
+}
+
+class _ComparisonPainter extends CustomPainter {
+  _ComparisonPainter(this.values,this.axis,this.inspected);
+  final List<List<double?>> values;
+  final Color axis;
+  final int? inspected;
+  @override
+  void paint(Canvas canvas,Size size) {
+    if(values.isEmpty || values.first.isEmpty || size.width<=52 || size.height<=12)return;
+    final plot=Rect.fromLTWH(0,6,size.width-52,size.height-12);
+    final data=values.expand((v)=>v).whereType<double>().where((v)=>v.isFinite);
+    var lo=data.fold<double>(0,math.min), hi=data.fold<double>(0,math.max);
+    if(hi==lo){lo-=1;hi+=1;}
+    final count=values.first.length;
+    double x(int i)=>AdvancedChart.candleCenter(i,count,plot.width);
+    double y(double v)=>plot.top+(hi-v)/(hi-lo)*plot.height;
+    for(final v in [hi,0.0,lo].toSet()) {
+      canvas.drawLine(Offset(0,y(v)),Offset(plot.right,y(v)),Paint()..color=axis.withAlpha(60));
+      final label=TextPainter(text:TextSpan(text:'${v.toStringAsFixed(1)}%',style:TextStyle(fontSize:10,color:axis)),textDirection:ui.TextDirection.ltr)..layout(maxWidth:50);
+      label.paint(canvas,Offset(plot.right+3,(y(v)-5).clamp(0.0,size.height-12).toDouble())); label.dispose();
+    }
+    canvas.save();canvas.clipRect(plot);
+    for(var j=0;j<values.length;j++) {
+      final path=Path();var started=false;
+      final pen=Paint()..color=_comparisonColors[j]..strokeWidth=1.5..style=PaintingStyle.stroke;
+      for(var i=0;i<count;i++) {
+        final v=values[j][i];
+        if(v==null || !v.isFinite){started=false;continue;}
+        if(started){path.lineTo(x(i),y(v));}else{path.moveTo(x(i),y(v));canvas.drawCircle(Offset(x(i),y(v)),1.5,pen);started=true;}
+      }
+      canvas.drawPath(path,pen);
+    }
+    final selected=inspected;
+    if(selected!=null && selected>=0 && selected<count)canvas.drawLine(Offset(x(selected),plot.top),Offset(x(selected),plot.bottom),Paint()..color=axis);
+    canvas.restore();
+  }
+  @override
+  bool shouldRepaint(covariant _ComparisonPainter oldDelegate)=>true;
 }

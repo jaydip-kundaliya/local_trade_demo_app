@@ -30,10 +30,14 @@ class InstrumentMarketSimulation {
   InstrumentMarketSimulation({math.Random? random}) : _random = random ?? math.Random();
   final math.Random _random;
   InstrumentMarketSnapshot? advance(FundDto fund, LivePriceTick tick, InstrumentMarketSnapshot? old) {
-    if (DemoMarketRules.contractExpired(fund.expiryDate, tick.timestamp)) return old;
+    if (DemoMarketRules.contractUnavailable(fund.instrumentType, fund.expiryDate, tick.timestamp)) return old;
     if (old != null && (tick.sequence <= old.sequence || tick.timestamp.isBefore(old.timestamp))) return old;
     final step = math.max(1, (fund.tickSize * 100).round());
     if (tick.ltpMinor <= 0 || tick.ltpMinor % step != 0) return old;
+    final band = fund.instrumentType.toUpperCase() == 'EQUITY'
+        ? DemoMarketRules.equityCircuitBand(fund.previousClose, fund.tickSize) : null;
+    if (fund.instrumentType.toUpperCase() == 'EQUITY' &&
+        (band == null || tick.ltpMinor < band.$1 || tick.ltpMinor > band.$2)) return old;
     final lot = math.max(1, fund.lotSize);
     final center = tick.ltpMinor ~/ step;
     final gap = 1 + _random.nextInt(3);
@@ -42,7 +46,10 @@ class InstrumentMarketSimulation {
       final initial = bid ? fund.marketDepth.bids : fund.marketDepth.asks;
       return List.generate(5, (i) {
         final units = bid ? center - 1 - i : center + gap - 1 + i;
-        if (units <= 0) return const MarketDepthLevelDto(price: 0, quantity: 0, orderCount: 0);
+        if (units <= 0 || (band != null &&
+            (units * step < band.$1 || units * step > band.$2))) {
+          return const MarketDepthLevelDto(price: 0, quantity: 0, orderCount: 0);
+        }
         final prior = previous != null && i < previous.length ? previous[i] : i < initial.length ? initial[i] : null;
         final priorLots = prior == null || prior.quantity == 0 ? 5 + _random.nextInt(25) : math.max(1, prior.quantity ~/ lot);
         final lots = math.max(1, math.min(100000, priorLots + (_random.nextInt(3) == 0 ? _random.nextInt(9) - 4 : 0)));

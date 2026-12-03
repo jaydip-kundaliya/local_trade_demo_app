@@ -14,6 +14,7 @@ import '../../trading/api/trading_local_api.dart';
 import '../../trading/models/fund_dto.dart';
 import '../../order_execution/demo_market_rules.dart';
 import '../models/instrument_market_snapshot.dart';
+import '../../trading/api/observed_chart_history.dart';
 
 @lazySingleton
 class LivePriceStreamManager with WidgetsBindingObserver {
@@ -114,8 +115,28 @@ class LivePriceStreamManager with WidgetsBindingObserver {
           seed.tickSizeMinor <= 0) {
         throw const LivePriceException('Invalid live instrument seed.');
       }
-      if (DemoMarketRules.contractExpired(_funds[seed.fundId]?.expiryDate, DateTime.now())) continue;
-      next[seed.instrumentId] = seed;
+      if (_funds[seed.fundId] != null && DemoMarketRules.contractUnavailable(_funds[seed.fundId]!.instrumentType, _funds[seed.fundId]!.expiryDate, DateTime.now())) continue;
+      final fund = _funds[seed.fundId];
+      if (fund != null && fund.instrumentType.toUpperCase() == 'EQUITY') {
+        final listing = fund.listingFor(seed.exchange);
+        if (listing == null) {
+          throw const LivePriceException('Equity listing is unavailable.');
+        }
+        final band = DemoMarketRules.equityCircuitBand(listing.previousClose, listing.tickSize);
+        if (band == null) throw const LivePriceException('Invalid equity circuit reference.');
+        // Every consumer of the same listing uses its authoritative catalogue
+        // close/tick and the same native circuit bounds.
+        next[seed.instrumentId] = LiveInstrumentSeed(
+          marketKey: seed.marketKey, fundId: seed.fundId, exchange: seed.exchange,
+          assetType: LiveMarketAssetType.equity, symbol: fund.symbol,
+          ltpMinor: (listing.ltp * 100).round(),
+          previousCloseMinor: (listing.previousClose * 100).round(),
+          tickSizeMinor: (listing.tickSize * 100).round(),
+          lowerCircuitMinor: band.$1, upperCircuitMinor: band.$2,
+        );
+      } else {
+        next[seed.instrumentId] = seed;
+      }
     }
     final oldIds = lease.seeds.keys.toSet();
     final nextIds = next.keys.toSet();
@@ -185,9 +206,11 @@ class LivePriceStreamManager with WidgetsBindingObserver {
         final tick = _normalizeLegacyTick(rawTick);
         if (tick != null) {
           final seed = _activeSeeds[tick.instrumentId];
-          if (seed == null || tick.ltpMinor % seed.tickSizeMinor != 0) continue;
+          if (seed == null || tick.ltpMinor % seed.tickSizeMinor != 0 ||
+              !seed.acceptsCircuitPrice(tick.ltpMinor) ||
+              (seed.lowerCircuitMinor != null && tick.previousCloseMinor != seed.previousCloseMinor)) continue;
           final fund = _funds[seed.fundId];
-          if (DemoMarketRules.contractExpired(fund?.expiryDate, DateTime.now())) {
+          if (fund != null && DemoMarketRules.contractUnavailable(fund.instrumentType, fund.expiryDate, DateTime.now())) {
             if (_expiredSubscriptions.add(tick.instrumentId)) {
               unawaited(_serialize(() => _platform.unsubscribe([tick.instrumentId])).catchError((Object _) {}));
             }
@@ -208,6 +231,9 @@ class LivePriceStreamManager with WidgetsBindingObserver {
           _latest[tick.instrumentId] = enriched;
           normalized.add(enriched);
         }
+      }
+      if (_catalogue != null && normalized.isNotEmpty) {
+        unawaited(ObservedChartHistory.instance.record(normalized, now: DateTime.now()));
       }
       for (final lease in _leases.values.toList(growable: false)) {
         final filtered = normalized

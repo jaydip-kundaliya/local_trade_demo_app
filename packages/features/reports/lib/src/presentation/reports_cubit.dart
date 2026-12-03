@@ -4,7 +4,7 @@ import 'package:core_data/core_data.dart';
 import '../data/reports_repository.dart';
 import '../domain/report.dart';
 
-typedef ReportData = ({List<ReportFill> fills, AccountFundsStorageDto wallet, Map<String,String> notes});
+typedef ReportData = ({List<ReportFill> fills, AccountFundsStorageDto wallet, Map<String,String> notes, List<Map<String,Object?>> history});
 class ReportsState {
   const ReportsState({this.data, this.loading = false, this.error, this.saving = false});
   final ReportData? data;
@@ -40,7 +40,7 @@ class ReportsCubit extends Cubit<ReportsState> {
     emit(ReportsState(data:data,saving:true));
     try {
       await repository.saveNotes(notes);
-      if(!isClosed)emit(ReportsState(data:(fills:data.fills,wallet:data.wallet,notes:notes)));
+      if(!isClosed)emit(ReportsState(data:(fills:data.fills,wallet:data.wallet,notes:notes,history:data.history)));
     } catch (_) { if(!isClosed)emit(ReportsState(data:data,error:'Unable to save journal entry.')); }
     if(_reload&&!isClosed){_reload=false;unawaited(load());}
   }

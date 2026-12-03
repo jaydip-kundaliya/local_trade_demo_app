@@ -20,7 +20,7 @@ final class AccountFundsLocalApiImpl implements AccountFundsLocalApi {
   AccountFundsLocalApiImpl(this._storage, {OrderStore? orders, OrderBookLocalApiImpl? database})
     : _orders = orders, _database = database, _requestDelay = const Duration(milliseconds: 800) {
     _orders?.changes.listen((_) async {
-      try { _balanceChanges.add((await _snapshot(await _readStored())).availableBalance); }
+      try { _balanceChanges.add((await read()).availableBalance); }
       catch (error, stack) { _balanceChanges.addError(error, stack); }
     });
   }
@@ -42,15 +42,77 @@ final class AccountFundsLocalApiImpl implements AccountFundsLocalApi {
   final _balanceChanges = StreamController<double>.broadcast();
 
   @override
-  List<LinkedBankAccountDto> get linkedBanks => DemoLinkedBanks.all;
+  List<LinkedBankAccountDto> get linkedBanks => _banks;
+  List<LinkedBankAccountDto> _banks = DemoLinkedBanks.all;
+  static const _banksKey = 'wallet_demo_banks_v1';
+  Future<void> _loadBanks() async {
+    final raw = await _storage.getString(_banksKey);
+    if (raw == null) { _banks = DemoLinkedBanks.all; return; }
+    final rows = jsonDecode(raw) as List;
+    final banks = rows.map((v) => LinkedBankAccountDto(
+      id: v['id'] as String, bankName: v['name'] as String,
+      last4: v['last4'] as String, accountType: v['type'] as String,
+      isPrimary: v['id'] == DemoLinkedBanks.hdfc.id)).toList();
+    if (banks.isEmpty || banks.map((b) => b.id).toSet().length != banks.length ||
+        !banks.any((b) => b.id == DemoLinkedBanks.hdfc.id)) {
+      throw const FormatException('Invalid saved demo banks.');
+    }
+    _banks = List.unmodifiable(banks);
+  }
+
+  Future<void> saveDemoBank(LinkedBankAccountDto bank) => _runMutation(() async {
+    await _loadBanks();
+    if (await _storage.getString('wallet_pending_transfer_v1') != null) {
+      throw const AccountFundsException('Resolve the pending transfer first.');
+    }
+    if (!RegExp(r'^[a-zA-Z0-9_]{1,80}$').hasMatch(bank.id) ||
+        bank.bankName.trim().isEmpty || bank.bankName.length > 60 ||
+        !RegExp(r'^\d{4}$').hasMatch(bank.last4) ||
+        !['savings', 'current'].contains(bank.accountType)) {
+      throw const AccountFundsException('Enter a fictional name, four digits and account type.');
+    }
+    final next = [..._banks.where((b) => b.id != bank.id), bank];
+    if (next.length > 30) throw const AccountFundsException('Maximum 30 demo banks.');
+    await _saveBanks(next);
+  });
+
+  Future<void> removeDemoBank(String id) => _runMutation(() async {
+    await _loadBanks();
+    if (await _storage.getString('wallet_pending_transfer_v1') != null) {
+      throw const AccountFundsException('Resolve the pending transfer first.');
+    }
+    final wallet = await _readStored();
+    if (id == DemoLinkedBanks.hdfc.id || id == wallet.primaryBankId) {
+      throw const AccountFundsException('Default or fallback bank cannot be removed.');
+    }
+    await _saveBanks(_banks.where((b) => b.id != id).toList());
+  });
+
+  Future<void> _saveBanks(List<LinkedBankAccountDto> banks) async {
+    await _storage.setString(_banksKey, jsonEncode([for (final b in banks)
+      {'id': b.id, 'name': b.bankName, 'last4': b.last4, 'type': b.accountType}]));
+    _banks = List.unmodifiable(banks);
+  }
 
   @override
   Stream<double> get balanceChanges => _balanceChanges.stream;
 
   @override
   Future<AccountFundsStorageDto> read() async {
+    await _loadBanks();
+    final database = _database;
+    if (database != null && _orders != null) return database.readLedgerAccount();
     if (_orders == null) await Future<void>.delayed(_requestDelay);
     return _snapshot(await _readStored());
+  }
+
+  /// A historical receipt is not a spendable balance. Keep [read] current.
+  Future<({AccountFundsStorageDto account, int revision, bool isOriginalRevision})?>
+      readTransferSnapshot({required bool withdrawal, required String requestId}) async {
+    final database = _database;
+    if (database == null) return null;
+    return database.readWalletReceiptSnapshot(
+        withdrawal: withdrawal, requestId: requestId);
   }
 
   @override
@@ -92,15 +154,17 @@ final class AccountFundsLocalApiImpl implements AccountFundsLocalApi {
           'You can add a maximum of ₹10,000 at a time.',
         );
       }
+      await _loadBanks();
+
+      final current = await _readStored();
+      if (await _isCommittedTransfer(false, current.deposits, id, amountPaise, bankId)) {
+        // A retry acknowledges the existing transfer without crediting again.
+        return _snapshot(current);
+      }
+
       if (!linkedBanks.any((bank) => bank.id == bankId)) {
         throw const AccountFundsException('Select a linked bank account.');
       }
-
-      final current = await _readStored();
-      if (current.deposits.any((deposit) => deposit.id == id)) {
-        throw const AccountFundsException('Deposit ID must be unique.');
-      }
-
       final credited = AccountFundsStorageDto(
         availableBalance: _toRupees(
           _toPaise(current.availableBalance) + amountPaise,
@@ -164,15 +228,16 @@ final class AccountFundsLocalApiImpl implements AccountFundsLocalApi {
   }
 
   @override
-  Future<AccountFundsStorageDto> withdrawFunds({required String withdrawalId, required double amount, required String bankId}) => _walletMutation((base, orders) {
+  Future<AccountFundsStorageDto> withdrawFunds({required String withdrawalId, required double amount, required String bankId}) => _walletMutation((base, orders) async {
     if (!amount.isFinite || amount > maxAddPaise / 100) throw const AccountFundsException('Invalid withdrawal amount; maximum ₹10,000.');
     final paise = _toPaise(amount);
     final id = withdrawalId.trim();
     if (id.isEmpty || paise <= 0 || paise > maxAddPaise) {
       throw const AccountFundsException('Enter a withdrawal between ₹0.01 and ₹10,000.');
     }
+    await _loadBanks();
+    if (await _isCommittedTransfer(true, base.withdrawals, id, paise, bankId)) return base;
     if (!linkedBanks.any((b) => b.id == bankId)) throw const AccountFundsException('Select a demo bank.');
-    if (base.withdrawals.any((w) => w.id == id)) throw const AccountFundsException('Withdrawal ID already exists.');
     final ledger = OrderCashLedger(orders);
     if (paise > ledger.availablePaise(_toPaise(base.availableBalance))) throw const AccountFundsException('Insufficient unreserved funds.');
     return AccountFundsStorageDto(availableBalance: _toRupees(_toPaise(base.availableBalance) - paise), deposits: base.deposits,
@@ -180,7 +245,8 @@ final class AccountFundsLocalApiImpl implements AccountFundsLocalApi {
   });
 
   @override
-  Future<AccountFundsStorageDto> selectPrimaryBank(String bankId) => _walletMutation((base, orders) {
+  Future<AccountFundsStorageDto> selectPrimaryBank(String bankId) => _walletMutation((base, orders) async {
+    await _loadBanks();
     if (!linkedBanks.any((b) => b.id == bankId)) throw const AccountFundsException('Unknown demo bank.');
     return AccountFundsStorageDto(availableBalance: base.availableBalance, deposits: base.deposits, withdrawals: base.withdrawals, primaryBankId: bankId);
   });
@@ -191,10 +257,12 @@ final class AccountFundsLocalApiImpl implements AccountFundsLocalApi {
     return AccountFundsStorageDto(availableBalance: 0, deposits: const [], primaryBankId: base.primaryBankId);
   });
 
-  Future<AccountFundsStorageDto> _walletMutation(AccountFundsStorageDto Function(AccountFundsStorageDto, List<OrderDto>) change) => _runMutation(() async {
+  Future<AccountFundsStorageDto> _walletMutation(FutureOr<AccountFundsStorageDto> Function(AccountFundsStorageDto, List<OrderDto>) change) => _runMutation(() async {
     late AccountFundsStorageDto saved;
     Future<void> commit(List<OrderDto> orders) async {
-      saved = change(await _readStored(), orders);
+      final before = await _readStored();
+      saved = await change(before, orders);
+      if (identical(saved, before)) return;
       if (_database != null) {
         await _database.writeWallet(saved);
       } else {
@@ -244,9 +312,15 @@ final class AccountFundsLocalApiImpl implements AccountFundsLocalApi {
   }
 
   Future<AccountFundsStorageDto> _snapshot(AccountFundsStorageDto base) async {
+    final database = _database;
+    if (database != null && _orders != null) return database.readLedgerAccount();
     final store = _orders;
     if (store == null) return base;
-    final ledger = OrderCashLedger(await store.getOrders());
+    return _project(base, await store.getOrders());
+  }
+
+  static AccountFundsStorageDto _project(AccountFundsStorageDto base, List<OrderDto> orders) {
+    final ledger = OrderCashLedger(orders);
     final cash = _toPaise(base.availableBalance);
     return AccountFundsStorageDto(
       availableBalance: _toRupees(ledger.availablePaise(cash)),
@@ -257,6 +331,31 @@ final class AccountFundsLocalApiImpl implements AccountFundsLocalApi {
       withdrawals: base.withdrawals,
       primaryBankId: base.primaryBankId,
     );
+  }
+
+  Future<bool> _isCommittedTransfer(bool withdrawal, List<LocalFundDepositDto> current,
+      String id, int amountPaise, String bankId) async {
+    final receipt = await _database?.readWalletTransferReceipt(withdrawal: withdrawal, requestId: id);
+    if (receipt != null) {
+      return _isMatchingTransfer([receipt], id, amountPaise, bankId);
+    }
+    return _isMatchingTransfer(current, id, amountPaise, bankId);
+  }
+
+  /// Transfer identifiers are scoped by operation type. A reused identifier
+  /// must carry the same normalized amount and bank as the committed record.
+  static bool _isMatchingTransfer(List<LocalFundDepositDto> transfers,
+      String id, int amountPaise, String bankId) {
+    for (final transfer in transfers) {
+      if (transfer.id != id) continue;
+      if (_toPaise(transfer.amount) != amountPaise || transfer.bankId != bankId) {
+        throw const AccountFundsException(
+          'Transfer ID was already used with different details.',
+        );
+      }
+      return true;
+    }
+    return false;
   }
 
   static int _toPaise(double rupees) {

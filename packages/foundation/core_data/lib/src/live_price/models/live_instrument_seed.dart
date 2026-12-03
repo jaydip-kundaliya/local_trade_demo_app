@@ -13,6 +13,8 @@ class LiveInstrumentSeed {
     required this.ltpMinor,
     required this.previousCloseMinor,
     required this.tickSizeMinor,
+    this.lowerCircuitMinor,
+    this.upperCircuitMinor,
   }) : assert(marketKey != null || instrumentId != null),
        marketKey = marketKey ?? instrumentId ?? '',
        fundId = fundId ?? instrumentId ?? marketKey ?? '';
@@ -47,6 +49,16 @@ class LiveInstrumentSeed {
   final int ltpMinor;
   final int previousCloseMinor;
   final int tickSizeMinor;
+  /// Supplied by the catalogue-aware stream manager for equity listings.
+  final int? lowerCircuitMinor;
+  final int? upperCircuitMinor;
+
+  bool acceptsCircuitPrice(int price) {
+    final lower = lowerCircuitMinor;
+    final upper = upperCircuitMinor;
+    if (lower == null && upper == null) return true;
+    return lower != null && upper != null && price >= lower && price <= upper;
+  }
 
   /// Backwards-compatible protocol name. Its value is the exchange-aware key.
   String get instrumentId => marketKey;
@@ -61,5 +73,7 @@ class LiveInstrumentSeed {
     'ltpMinor': ltpMinor,
     'previousCloseMinor': previousCloseMinor,
     'tickSizeMinor': tickSizeMinor,
+    if (lowerCircuitMinor != null) 'lowerCircuitMinor': lowerCircuitMinor!,
+    if (upperCircuitMinor != null) 'upperCircuitMinor': upperCircuitMinor!,
   };
 }

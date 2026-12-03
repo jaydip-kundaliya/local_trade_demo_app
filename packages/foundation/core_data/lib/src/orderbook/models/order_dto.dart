@@ -6,23 +6,56 @@ class OrderHistoryEntry {
   Map<String,dynamic> toJson() => {'label': label, 'at': at.toIso8601String()};
 }
 
+/// Versioned fictional fee schedule. Rates intentionally remain identical across
+/// products in v1 to preserve existing demo cash reservations and balances.
+class DemoChargePolicy {
+  const DemoChargePolicy._(this.version, this.brokerageDivisor, this.taxDivisor);
+  final String version;
+  final int brokerageDivisor;
+  final int taxDivisor;
+  static const delivery = DemoChargePolicy._('demo-fees-v1', 2000, 2000);
+  static const intraday = DemoChargePolicy._('demo-fees-v1', 2000, 2000);
+  static const overnight = DemoChargePolicy._('demo-fees-v1', 2000, 2000);
+
+  static DemoChargePolicy forProduct(String product) => switch (product.trim().toLowerCase()) {
+    'delivery' => delivery,
+    'intraday' => intraday,
+    'overnight' => overnight,
+    // Legacy orders may use other product labels. Keep their existing rate.
+    _ => delivery,
+  };
+
+  static int _roundedComponent(int valuePaise, int divisor) {
+    if (valuePaise < 0) throw ArgumentError.value(valuePaise, 'valuePaise');
+    return valuePaise ~/ divisor + (valuePaise % divisor == 0 ? 0 : 1);
+  }
+  int brokerage(int valuePaise) => _roundedComponent(valuePaise, brokerageDivisor);
+  int tax(int valuePaise) => _roundedComponent(valuePaise, taxDivisor);
+  int total(int valuePaise) => brokerage(valuePaise) + tax(valuePaise);
+}
+
 class OrderFill {
-  const OrderFill({required this.quantity, required this.price, required this.executedAt, this.liquidityKey, this.brokeragePaise = 0, this.taxPaise = 0});
+  const OrderFill({required this.quantity, required this.price, required this.executedAt, this.liquidityKey, this.brokeragePaise = 0, this.taxPaise = 0, this.feePolicyVersion});
   final int quantity;
   final double price;
   final DateTime executedAt;
   final String? liquidityKey;
   final int brokeragePaise;
   final int taxPaise;
+  /// Null means historical/unversioned; never infer or reprice it.
+  final String? feePolicyVersion;
   int get chargesPaise => brokeragePaise + taxPaise;
-  static int brokerageFor(int valuePaise) => (valuePaise * 5 + 9999) ~/ 10000;
-  static int taxFor(int valuePaise) => (valuePaise * 5 + 9999) ~/ 10000;
-  static int chargesFor(int valuePaise) => brokerageFor(valuePaise) + taxFor(valuePaise);
+  static int brokerageFor(int valuePaise, {String product = 'delivery'}) =>
+      DemoChargePolicy.forProduct(product).brokerage(valuePaise);
+  static int taxFor(int valuePaise, {String product = 'delivery'}) =>
+      DemoChargePolicy.forProduct(product).tax(valuePaise);
+  static int chargesFor(int valuePaise, {String product = 'delivery'}) =>
+      DemoChargePolicy.forProduct(product).total(valuePaise);
   int get valuePaise => quantity * (price * 100).round();
   factory OrderFill.fromJson(Map<String, dynamic> json) => OrderFill(
     quantity: json['quantity'] as int, price: (json['price'] as num).toDouble(),
-    executedAt: DateTime.parse(json['executedAt'] as String), liquidityKey: json['liquidityKey'] as String?, brokeragePaise: json['brokeragePaise'] as int? ?? 0, taxPaise: json['taxPaise'] as int? ?? 0);
-  Map<String, dynamic> toJson() => {'quantity':quantity,'price':price,'executedAt':executedAt.toIso8601String(),'liquidityKey':liquidityKey,'brokeragePaise':brokeragePaise,'taxPaise':taxPaise};
+    executedAt: DateTime.parse(json['executedAt'] as String), liquidityKey: json['liquidityKey'] as String?, brokeragePaise: json['brokeragePaise'] as int? ?? 0, taxPaise: json['taxPaise'] as int? ?? 0, feePolicyVersion: json['feePolicyVersion'] as String?);
+  Map<String, dynamic> toJson() => {'quantity':quantity,'price':price,'executedAt':executedAt.toIso8601String(),'liquidityKey':liquidityKey,'brokeragePaise':brokeragePaise,'taxPaise':taxPaise, if (feePolicyVersion != null) 'feePolicyVersion':feePolicyVersion};
 }
 
 class OrderDto {
@@ -46,6 +79,8 @@ class OrderDto {
     required this.updatedAt,
     this.exchangeOrderId,
     this.requestFingerprint,
+    this.submittedFeeEstimatePaise,
+    this.productScoped = false,
     this.averagePrice,
     this.limitPrice,
     this.triggerPrice,
@@ -61,6 +96,14 @@ class OrderDto {
     final quantity = json['quantity'];
     final filledQuantity = json['filledQuantity'];
     final pendingQuantity = json['pendingQuantity'];
+    final scope = json['productScoped'];
+    if (scope != null && scope is! bool) {
+      throw const FormatException('Invalid position scope.');
+    }
+    final estimate = json['submittedFeeEstimatePaise'];
+    if (estimate != null && (estimate is! int || estimate < 0)) {
+      throw const FormatException('Invalid submitted fee estimate.');
+    }
     if (json['id'] is! String ||
         (json['id'] as String).trim().isEmpty ||
         json['fundId'] is! String ||
@@ -85,6 +128,8 @@ class OrderDto {
       id: json['id'] as String,
       exchangeOrderId: json['exchangeOrderId'] as String?,
       requestFingerprint: json['requestFingerprint'] as String?,
+      submittedFeeEstimatePaise: estimate as int?,
+      productScoped: scope == true,
       fundId: json['fundId'] as String,
       symbol: json['symbol'] as String,
       companyName: json['companyName'] as String,
@@ -114,6 +159,10 @@ class OrderDto {
   final String id;
   final String? exchangeOrderId;
   final String? requestFingerprint;
+  /// Original accepted-order estimate; null for historical orders.
+  final int? submittedFeeEstimatePaise;
+  /// Immutable position-accounting scope. Missing on historical orders.
+  final bool productScoped;
   final String fundId;
   final String symbol;
   final String companyName;
@@ -143,13 +192,36 @@ class OrderDto {
         quantity: filledQuantity > 0 ? filledQuantity : quantity,
         price: averagePrice ?? ltp, executedAt: updatedAt)] : const [];
 
+  int get actualChargesPaise => executionFills.fold<int>(0,
+      (sum, fill) => sum + fill.chargesPaise);
+
+  /// A difference is only meaningful as a final comparison on a terminal
+  /// order. Partial/cancelled orders compare against the original full order,
+  /// not a hypothetical fee for the actual executed quantity.
+  int? get finalFeeDifferencePaise {
+    final estimate = submittedFeeEstimatePaise;
+    if (estimate == null || !const {'executed', 'cancelled', 'rejected'}.contains(status)) return null;
+    return actualChargesPaise - estimate;
+  }
+
   int get executionValuePaise => executionFills.fold(0, (sum, fill) => sum + fill.valuePaise);
 
   OrderDto fillAt({required int size, required double price, required DateTime time, bool cancelRemainder = false, String? liquidityKey}) {
     if (size <= 0 || size > pendingQuantity || !price.isFinite || price <= 0) {
       throw ArgumentError('Invalid execution fill.');
     }
-    final nextFills = List<OrderFill>.unmodifiable([...executionFills, OrderFill(quantity: size, price: price, executedAt: time, liquidityKey: liquidityKey, brokeragePaise: OrderFill.brokerageFor(size * (price * 100).round()), taxPaise: OrderFill.taxFor(size * (price * 100).round()))]);
+    final policy = DemoChargePolicy.forProduct(productType);
+    final unitPaise = (price * 100).round();
+    if (unitPaise <= 0 || size > 0x7fffffffffffffff ~/ unitPaise) {
+      throw ArgumentError('Execution value outside supported range.');
+    }
+    final gross = size * unitPaise;
+    final nextFills = List<OrderFill>.unmodifiable([
+      ...executionFills,
+      OrderFill(quantity: size, price: price, executedAt: time,
+        liquidityKey: liquidityKey, brokeragePaise: policy.brokerage(gross),
+        taxPaise: policy.tax(gross), feePolicyVersion: policy.version),
+    ]);
     final filled = filledQuantity + size;
     final remaining = quantity - filled;
     final valuePaise = nextFills.fold<int>(0, (sum, fill) => sum + fill.valuePaise);
@@ -162,6 +234,7 @@ class OrderDto {
 
   OrderDto copyWith({
     String? status,
+    bool? productScoped,
     int? quantity,
     double? limitPrice,
     double? triggerPrice,
@@ -177,6 +250,8 @@ class OrderDto {
     id: id,
     exchangeOrderId: exchangeOrderId,
     requestFingerprint: requestFingerprint,
+    submittedFeeEstimatePaise: submittedFeeEstimatePaise,
+    productScoped: productScoped ?? this.productScoped,
     fundId: fundId,
     symbol: symbol,
     companyName: companyName,
@@ -206,6 +281,9 @@ class OrderDto {
     'id': id,
     'exchangeOrderId': exchangeOrderId,
     'requestFingerprint': requestFingerprint,
+    if (submittedFeeEstimatePaise != null)
+      'submittedFeeEstimatePaise': submittedFeeEstimatePaise,
+    if (productScoped) 'productScoped': true,
     'fundId': fundId,
     'symbol': symbol,
     'companyName': companyName,

@@ -1,5 +1,6 @@
 import '../../market/market_instrument_key.dart';
 import '../../market/trade_exchange.dart';
+import 'position_inventory.dart';
 
 enum PortfolioCategory { equity, future, options }
 
@@ -20,6 +21,7 @@ class DerivedPosition {
     required this.staticLtp,
     required this.previousClose,
     required this.tickSize,
+    this.product,
   });
 
   final String fundId;
@@ -36,6 +38,9 @@ class DerivedPosition {
   final double staticLtp;
   final double previousClose;
   final double tickSize;
+  /// Null means legacy pooled inventory.
+  final String? product;
+  String get positionKey => PositionIdentity(fundId: fundId, exchange: exchange, product: product).encoded;
 
   String get marketKey =>
       MarketInstrumentKey(fundId: fundId, exchange: exchange).value;

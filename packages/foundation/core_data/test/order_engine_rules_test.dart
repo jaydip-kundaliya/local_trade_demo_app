@@ -14,6 +14,206 @@ class MemoryOrders implements OrderBookLocalApi {
 }
 OrderDto sample(String id) => OrderDto(id:id, fundId:'F', symbol:'F', companyName:'Demo', exchange:'NSE', instrumentType:'equity', side:'buy', orderType:'limit', productType:'delivery', status:'open', quantity:10, filledQuantity:0, pendingQuantity:10, ltp:100, limitPrice:100, validity:'DAY', createdAt:DateTime.utc(2026,12,2,5), updatedAt:DateTime.utc(2026,12,2,5));
 void main() {
+  test('equity circuits share exact inward tick rounding and boundary protection', () {
+    expect(DemoMarketRules.equityCircuitBand(100, .05), (9000, 11000));
+    expect(DemoMarketRules.equityCircuitBand(100.01, .05), (9005, 11000));
+    expect(DemoMarketRules.equityCircuitBand(100, 0), isNull);
+    expect(DemoMarketRules.withinCircuit('EQUITY', 89.95, 100, .05), false);
+    expect(DemoMarketRules.withinCircuit('EQUITY', 90, 100, .05), true);
+    expect(DemoMarketRules.withinCircuit('EQUITY', 110, 100, .05), true);
+    expect(DemoMarketRules.withinCircuit('EQUITY', 110.05, 100, .05), false);
+    expect(DemoMarketRules.boundExecutionPrice('equity', 110.05, 100, .05), 110);
+    expect(DemoMarketRules.boundExecutionPrice('equity', 89.95, 100, .05), 90);
+    expect(DemoMarketRules.boundExecutionPrice('option', 110.05, 100, .05), 110.05);
+    const seed = LiveInstrumentSeed(instrumentId: 'F', symbol: 'F',
+        ltpMinor: 10000, previousCloseMinor: 10000, tickSizeMinor: 5,
+        lowerCircuitMinor: 9000, upperCircuitMinor: 11000);
+    expect(seed.toMessage()['lowerCircuitMinor'], 9000);
+    expect(seed.acceptsCircuitPrice(11005), false);
+    expect(seed.acceptsCircuitPrice(9000), true);
+  });
+  test('committed original fee estimate cannot be replaced', () async {
+    final store = OrderStore(MemoryOrders());
+    final original = OrderDto.fromJson(sample('fees').toJson()
+      ..['submittedFeeEstimatePaise'] = 100);
+    await store.append(original);
+    final changed = OrderDto.fromJson(original.toJson()
+      ..['submittedFeeEstimatePaise'] = 200);
+    await expectLater(store.replace(changed), throwsStateError);
+    expect((await store.getOrders()).single.submittedFeeEstimatePaise, 100);
+  });
+  test('accepted fee estimate survives serialization and partial fills', () {
+    final json = sample('estimated').toJson()..['submittedFeeEstimatePaise'] = 100;
+    final order = OrderDto.fromJson(json);
+    expect(order.submittedFeeEstimatePaise, 100);
+    expect(order.finalFeeDifferencePaise, isNull);
+    final partial = order.fillAt(size: 3, price: 100, time: order.createdAt);
+    expect(partial.actualChargesPaise, 30);
+    expect(partial.finalFeeDifferencePaise, isNull);
+    final terminal = partial.copyWith(status: 'cancelled', pendingQuantity: 0);
+    final restored = OrderDto.fromJson(terminal.toJson());
+    expect(restored.submittedFeeEstimatePaise, 100);
+    expect(restored.finalFeeDifferencePaise, -70);
+    expect(sample('legacy').toJson().containsKey('submittedFeeEstimatePaise'), false);
+    expect(sample('legacy').finalFeeDifferencePaise, isNull);
+    expect(() => OrderDto.fromJson(json..['submittedFeeEstimatePaise'] = -1), throwsFormatException);
+  });
+  test('v1 product schedules preserve existing rates and conservative holds', () {
+    for (final product in ['delivery', 'intraday', 'overnight']) {
+      expect(OrderFill.brokerageFor(2001, product: product), 2);
+      expect(OrderFill.taxFor(2001, product: product), 2);
+      for (var units = 1; units <= 50; units++) {
+        expect(OrderFill.chargesFor(units * 2001, product: product),
+          lessThanOrEqualTo(units * OrderFill.chargesFor(2001, product: product)));
+      }
+    }
+  });
+  test('new fills persist fee policy and historical fills remain unversioned', () {
+    final time = DateTime.utc(2026,12,2,6);
+    final old = OrderFill(quantity: 1, price: 100, executedAt: time,
+      brokeragePaise: 17, taxPaise: 3);
+    final restoredOld = OrderFill.fromJson(old.toJson());
+    expect(restoredOld.feePolicyVersion, isNull);
+    expect(restoredOld.toJson(), old.toJson());
+    expect(restoredOld.chargesPaise, 20);
+    final filled = sample('version').fillAt(size: 1, price: 100, time: time);
+    final restored = OrderDto.fromJson(filled.toJson()).executionFills.single;
+    expect(restored.feePolicyVersion, 'demo-fees-v1');
+    expect(restored.chargesPaise, 10);
+  });
+  test('placement quote never falls back from a stale or invalid live quote', () {
+    final now = DateTime.utc(2026, 12, 2, 5);
+    double? quote(double? live, DateTime? at) => DemoMarketRules.placementQuote(
+      cataloguePrice: 100, livePrice: live, liveTimestamp: at, now: now);
+    expect(quote(null, null), 100);
+    expect(quote(101.05, now), 101.05);
+    expect(quote(101, now.subtract(const Duration(seconds: 11))), isNull);
+    expect(quote(101, now.add(const Duration(seconds: 1))), isNull);
+    expect(quote(double.nan, now), isNull);
+    expect(quote(101, null), isNull);
+  });
+  test('market slippage and protection use exact paise and adverse ticks', () {
+    expect(DemoMarketRules.marketPrice(100.05, .05, 'buy'), 100.10);
+    expect(DemoMarketRules.marketPrice(100.05, .05, 'sell'), 100);
+    expect(DemoMarketRules.marketPrice(.05, .05, 'sell'), .05);
+    expect(DemoMarketRules.limitExecutionPrice(100.05, .05, 'buy'), 100.05);
+    expect(DemoMarketRules.limitExecutionPrice(100.05, .05, 'sell'), 100.05);
+    expect(DemoMarketRules.limitExecutionPrice(100.03, .05, 'buy'), 100);
+    expect(DemoMarketRules.limitExecutionPrice(100.03, .05, 'sell'), 100.05);
+    expect(DemoMarketRules.withinMarketProtection(100, 103), true);
+    expect(DemoMarketRules.withinMarketProtection(100, 103.01), false);
+    expect(DemoMarketRules.marketPrice(100, 0, 'buy').isNaN, true);
+  });
+  test('persisted budget is lot aligned and bounded by current execution pass', () {
+    final at = DateTime.utc(2026, 12, 2, 5);
+    final key = DemoMarketRules.liquidityKey('F:NSE', at);
+    final filled = sample('A').fillAt(size: 4, price: 100, time: at, liquidityKey: key);
+    expect(DemoMarketRules.executableQuantity([filled], key,
+      pending: 20, capacity: 10, step: 3), 6);
+    expect(DemoMarketRules.executableQuantity([filled], key,
+      pending: 20, capacity: 10, step: 3, remainingInPass: 5), 3);
+    expect(DemoMarketRules.executableQuantity([filled], key,
+      pending: 20, capacity: 10, step: 0), 0);
+  });
+  test('pending orders use creation time then stable ID', () {
+    final orders = [sample('B'), sample('A')];
+    orders.sort(DemoMarketRules.compareExecutionPriority);
+    expect(orders.map((o) => o.id), ['A', 'B']);
+  });
+  test('shared charge policy preserves rounding and avoids multiplication overflow', () {
+    expect(OrderFill.chargesFor(0), 0);
+    expect(OrderFill.chargesFor(1), 2);
+    expect(OrderFill.chargesFor(2000), 2);
+    expect(OrderFill.chargesFor(2001), 4);
+    expect(OrderFill.brokerageFor(9000000000000000000), 4500000000000000);
+    expect(() => OrderFill.chargesFor(-1), throwsArgumentError);
+  });
+  test('shared calendar and regular session boundaries', () {
+    final open = DateTime.utc(2026, 12, 2, 3, 45);
+    final close = DateTime.utc(2026, 12, 2, 10);
+    expect(DemoMarketRules.regularOpen(close), open);
+    expect(DemoMarketRules.regularClose(open), close);
+    expect(DemoMarketRules.regularSession(open), true);
+    expect(DemoMarketRules.regularSession(open.subtract(const Duration(microseconds: 1))), false);
+    expect(DemoMarketRules.regularSession(close), false);
+    expect(DemoMarketRules.regularSession(DateTime.utc(2026,12,5,5)), false);
+    expect(DemoMarketRules.parseHolidays('2026-12-25, 2026-12-25'), {'2026-12-25'});
+    expect(() => DemoMarketRules.parseHolidays('2026-02-30'), throwsFormatException);
+    expect(() => DemoMarketRules.parseHolidays('2026-12-25').clear(), throwsUnsupportedError);
+    expect(DemoMarketRules.canSubmit('unknown', open), false);
+    expect(DemoMarketRules.canSubmit('GTT', close), true);
+    if (!DemoMarketRules.alwaysOpen) {
+      expect(DemoMarketRules.canSubmit('DAY', close), false);
+      expect(DemoMarketRules.canSubmit('AMO', close), true);
+      expect(DemoMarketRules.canSubmit('AMO', open), false);
+      expect(DemoMarketRules.canSubmit('IOC', open), true);
+    }
+  });
+  test('tick and lot validation rejects malformed numeric inputs', () {
+    expect(DemoMarketRules.validPrice(100.05, .05), true);
+    expect(DemoMarketRules.validPrice(.01, .01), true);
+    expect(DemoMarketRules.validPrice(100.03, .05), false);
+    expect(DemoMarketRules.validPrice(100.05001, .05), false);
+    expect(DemoMarketRules.validPrice(double.infinity, .05), false);
+    expect(DemoMarketRules.validPrice(100, 0), false);
+    expect(DemoMarketRules.validPrice(100, .001), false);
+    expect(DemoMarketRules.validQuantity(250, 250), true);
+    expect(DemoMarketRules.validQuantity(251, 250), false);
+    expect(DemoMarketRules.validQuantity(250, 0), false);
+    expect(DemoMarketRules.validQuantity(0, 1), false);
+  });
+  test('expired GTT remainder cancellation preserves fills and releases holds', () async {
+    final close = DateTime.utc(2027, 1, 28, 10);
+    final expiry = DateTime(2027, 1, 28);
+    final order = OrderDto.fromJson({...sample('derivative').toJson(),
+      'instrumentType': 'OPTION', 'validity': 'GTT'}).fillAt(
+      size: 4, price: 95, time: close.subtract(const Duration(minutes: 1)));
+    final api = MemoryOrders();
+    final store = OrderStore(api);
+    await store.append(order);
+    await store.append(sample('equity'));
+    String? reason(OrderDto o, DateTime now) =>
+        DemoMarketRules.pendingCancellationReason(o, o.id == 'derivative' ? expiry : null,
+            now, enforceSession: false);
+    expect(await store.cancelMatching(reason, at: close.subtract(const Duration(microseconds: 1))), 0);
+    final before = OrderCashLedger(store.current);
+    api.fail = true;
+    await expectLater(store.cancelMatching(reason, at: close), throwsStateError);
+    expect(store.current.first.status, 'partiallyFilled');
+    api.fail = false;
+    expect(await store.cancelMatching(reason, at: close), 1);
+    final restored = OrderStore(api);
+    final orders = await restored.getOrders();
+    expect(orders.first.status, 'cancelled');
+    expect(orders.first.pendingQuantity, 0);
+    expect(orders.first.filledQuantity, 4);
+    expect(orders.first.executionFills.single.price, 95);
+    expect(orders.last.status, 'open');
+    final after = OrderCashLedger(orders);
+    expect(after.settledPaise, before.settledPaise);
+    expect(after.reservedPaise, lessThan(before.reservedPaise));
+    expect(await restored.cancelMatching(reason, at: close), 0);
+  });
+  test('missing derivative expiry cancels independently of session policy', () {
+    final order = OrderDto.fromJson({...sample('missing').toJson(),
+      'instrumentType': 'FUTURE', 'validity': 'GTT'});
+    expect(DemoMarketRules.pendingCancellationReason(order, null,
+        DateTime.utc(2027, 1, 28), enforceSession: false), isNotNull);
+  });
+  test('IST square-off cutoff boundary and custom configuration', () {
+    final day = DateTime.utc(2026, 12, 2, 9, 45);
+    expect(DemoMarketRules.squareOffCutoff(day, minute: 915), day);
+    expect(DemoMarketRules.squareOffDue(day, minute: 915), true);
+    expect(DemoMarketRules.squareOffDue(day.subtract(const Duration(seconds: 1)), minute: 915), false);
+    expect(DemoMarketRules.squareOffDue(DateTime.utc(2026,12,5,10), minute: 915), false);
+    expect(DemoMarketRules.squareOffCutoff(day, minute: 900), DateTime.utc(2026,12,2,9,30));
+    expect(() => DemoMarketRules.squareOffCutoff(day, minute: 930), throwsArgumentError);
+  });
+  test('quote age boundary', () {
+    final now = DateTime.utc(2026,12,2,5);
+    expect(DemoMarketRules.freshQuote(now.subtract(const Duration(seconds:10)),now),true);
+    expect(DemoMarketRules.freshQuote(now.subtract(const Duration(seconds:10,microseconds:1)),now),false);
+  });
   test('persisted liquidity is shared across placement and engine', () async {
     final key = DemoMarketRules.liquidityKey('F:NSE', DateTime.utc(2026,12,2,5));
     final first = sample('A').fillAt(size: 7, price: 100, time: DateTime.utc(2026,12,2,5), liquidityKey: key);
@@ -22,6 +222,20 @@ void main() {
     final restarted = OrderStore(api);
     expect(DemoMarketRules.remainingLiquidity(await restarted.getOrders(), key, 10), 3);
     expect(DemoMarketRules.remainingLiquidity(restarted.current, 'other', 10), 10);
+  });
+  test('shared liquidity includes partial and cancelled fills after reload', () async {
+    final at = DateTime.utc(2026, 12, 2, 5);
+    final key = DemoMarketRules.liquidityKey('F:NSE', at);
+    final api = MemoryOrders();
+    final store = OrderStore(api);
+    await store.append(sample('placement').fillAt(size: 4, price: 100,
+        time: at, liquidityKey: key, cancelRemainder: true));
+    await store.append(sample('stream').fillAt(size: 6, price: 100,
+        time: at, liquidityKey: key));
+    final restored = await OrderStore(api).getOrders();
+    expect(DemoMarketRules.remainingLiquidity(restored, key, 10), 0);
+    expect(DemoMarketRules.remainingLiquidity(restored,
+        DemoMarketRules.liquidityKey('F:NSE', at.add(const Duration(seconds: 1))), 10), 10);
   });
   test('contract expiry and option intrinsic settlement', () {
     final expiry = DateTime(2026,8,25);

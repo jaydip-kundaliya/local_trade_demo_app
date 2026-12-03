@@ -68,12 +68,13 @@ class LicenceRoutePage extends StatelessWidget {
 
 @RoutePage(name: 'OrderEntryRoute')
 class OrderEntryRoutePage extends StatelessWidget {
-  const OrderEntryRoutePage({required this.fundId, required this.exchange, this.side, this.previousOrder, super.key});
+  const OrderEntryRoutePage({required this.fundId, required this.exchange, this.side, this.previousOrder, this.initialProduct, super.key});
   final String fundId;
   final TradeExchange exchange;
   final TradeSide? side;
   final OrderDto? previousOrder;
-  @override Widget build(BuildContext context) => OrdersScreen(fundId: fundId, exchange: exchange, side: side, previousOrder: previousOrder, navigator: AppNavigationScope.of(context));
+  final String? initialProduct;
+  @override Widget build(BuildContext context) => OrdersScreen(fundId: fundId, exchange: exchange, side: side, previousOrder: previousOrder, initialProduct: initialProduct, navigator: AppNavigationScope.of(context));
 }
 
 @RoutePage(name: 'FundDetailsRoute')

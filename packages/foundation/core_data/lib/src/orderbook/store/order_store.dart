@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:injectable/injectable.dart';
 
 import '../api/orderbook_local_api.dart';
 import '../models/order_dto.dart';
+import '../../positions/models/position_inventory.dart';
 import '../../notifications/trading_order_event.dart';
 import 'order_book_change.dart';
 
@@ -53,6 +55,7 @@ class OrderStore {
   Future<void> _load() async {
     final loaded = List<OrderDto>.unmodifiable((await _localApi.getOrders()).map((o) => o.fills.isEmpty && o.executionFills.isNotEmpty ? o.copyWith(fills: List.unmodifiable(o.executionFills)) : o));
     _validate(loaded);
+    PositionInventory.validateScopedOrders(loaded);
     _orders = loaded;
   }
 
@@ -65,6 +68,7 @@ class OrderStore {
       final next = List<OrderDto>.unmodifiable(_recordHistory(previous, proposed));
       _validate(next);
       _validateTransitions(previous, next);
+      PositionInventory.validateTransition(previous, next);
       await _localApi.saveOrders(next);
       _orders = next;
       final events = _deriveEvents(previous, next);
@@ -73,6 +77,72 @@ class OrderStore {
         _events.add(event);
       }
       return next;
+    });
+    _operations = result.then<void>((_) {}, onError: (_, stackTrace) {});
+    return result;
+  }
+
+  DurableOrderMutationApi get _durableApi {
+    final api = _localApi;
+    if (api is! DurableOrderMutationApi) throw StateError('Durable order modifications are unavailable.');
+    return api as DurableOrderMutationApi;
+  }
+
+  Future<OrderMutationReceipt?> readMutationReceipt({required String requestId,
+      required String fingerprint}) => _durableApi.readOrderMutationReceipt(
+          requestId: requestId, fingerprint: fingerprint);
+
+  /// Uses the same queue as streaming fills and ordinary mutations. A retry
+  /// returns the original committed receipt without replaying the mutation or
+  /// replacing the current order book with the old snapshot.
+  Future<OrderMutationReceipt> mutateWithRequest(OrderMutation mutation,
+      {required String requestId, required String fingerprint}) {
+    final result = _operations.then((_) async {
+      await initialize();
+      final api = _durableApi;
+      final existing = await api.readOrderMutationReceipt(requestId: requestId, fingerprint: fingerprint);
+      if (existing != null) {
+        // A previous commit may have succeeded just before losing its
+        // acknowledgement. Reload the latest snapshot, not the old receipt.
+        final previous = _orders;
+        try {
+          await _load();
+        } catch (_) {
+          _initialized = false;
+          rethrow;
+        }
+        if (jsonEncode(previous.map((o) => o.toJson()).toList()) ==
+            jsonEncode(_orders.map((o) => o.toJson()).toList())) {
+          _orders = previous; // Preserve reference identity for open tickets.
+        } else {
+          _changes.add(OrderBookChange(_orders, const []));
+        }
+        return existing;
+      }
+      final previous = _orders;
+      final proposed = await mutation(previous);
+      final next = List<OrderDto>.unmodifiable(_recordHistory(previous, proposed));
+      if (next.length != previous.length) throw StateError('Order modifications cannot change order count.');
+      _validate(next);
+      _validateTransitions(previous, next);
+      PositionInventory.validateTransition(previous, next);
+      final OrderMutationReceipt receipt;
+      try {
+        receipt = await api.saveOrdersWithRequest(previous, next,
+            requestId: requestId, fingerprint: fingerprint);
+      } catch (_) {
+        // The commit may be durable even if its acknowledgement was lost.
+        // Force a committed reload before any subsequent queued mutation.
+        _initialized = false;
+        rethrow;
+      }
+      _orders = next;
+      final events = _deriveEvents(previous, next);
+      if (events.isNotEmpty || !List.generate(previous.length, (i) => identical(previous[i], next[i])).every((same) => same)) {
+        _changes.add(OrderBookChange(next, events));
+        for (final event in events) { _events.add(event); }
+      }
+      return receipt;
     });
     _operations = result.then<void>((_) {}, onError: (_, stackTrace) {});
     return result;
@@ -119,6 +189,30 @@ class OrderStore {
     return cancelled;
   }
 
+  /// Re-evaluate cancellation eligibility against the serialized committed
+  /// order book. All selected remainders are cancelled in one durable write.
+  /// A null reason leaves the order unchanged.
+  Future<int> cancelMatching(String? Function(OrderDto order, DateTime now) reasonFor,
+      {DateTime? at}) async {
+    var count = 0;
+    await mutate((orders) {
+      final now = at ?? DateTime.now();
+      return orders.map((order) {
+        if (!isActive(order.status)) return order;
+        final reason = reasonFor(order, now);
+        if (reason == null) return order;
+        count++;
+        return order.copyWith(
+          status: 'cancelled',
+          pendingQuantity: 0,
+          history: [...order.history, OrderHistoryEntry(reason, now)],
+          updatedAt: now,
+        );
+      }).toList(growable: false);
+    });
+    return count;
+  }
+
   Future<int> cancelAll(Set<String> ids) async {
     var count = 0;
     await mutate((orders) => orders.map((order) {
@@ -163,7 +257,7 @@ class OrderStore {
       final before = old[order.id];
       if (before == null || identical(before, order)) continue;
       if (!isActive(before.status)) throw StateError('Terminal orders are immutable.');
-      if (before.requestFingerprint != order.requestFingerprint || before.fundId != order.fundId || before.exchange != order.exchange || before.side != order.side || before.orderType != order.orderType || before.productType != order.productType || before.validity != order.validity || before.createdAt != order.createdAt) {
+      if (before.requestFingerprint != order.requestFingerprint || before.submittedFeeEstimatePaise != order.submittedFeeEstimatePaise || before.fundId != order.fundId || before.exchange != order.exchange || before.side != order.side || before.orderType != order.orderType || before.productType != order.productType || before.validity != order.validity || before.createdAt != order.createdAt) {
         throw StateError('Order identity is immutable.');
       }
       final oldFills = before.executionFills;
@@ -171,7 +265,7 @@ class OrderStore {
       if (newFills.length < oldFills.length) throw StateError('Completed fills cannot be removed.');
       for (var i = 0; i < oldFills.length; i++) {
         final a = oldFills[i]; final b = newFills[i];
-        if (a.quantity != b.quantity || a.price != b.price || a.executedAt != b.executedAt || a.liquidityKey != b.liquidityKey || a.brokeragePaise != b.brokeragePaise || a.taxPaise != b.taxPaise) throw StateError('Completed fills are immutable.');
+        if (a.quantity != b.quantity || a.price != b.price || a.executedAt != b.executedAt || a.liquidityKey != b.liquidityKey || a.brokeragePaise != b.brokeragePaise || a.taxPaise != b.taxPaise || a.feePolicyVersion != b.feePolicyVersion) throw StateError('Completed fills are immutable.');
       }
       if (before.status == order.status) continue;
       if (before.status == 'partiallyFilled' && order.status == 'open') throw StateError('Cannot undo a partial fill.');
@@ -190,7 +284,8 @@ class OrderStore {
     for (final order in orders) {
       final active = isActive(order.status);
       final fills = order.executionFills;
-      if (order.quantity <= 0 || order.filledQuantity < 0 || order.filledQuantity > order.quantity ||
+      if ((order.submittedFeeEstimatePaise != null && order.submittedFeeEstimatePaise! < 0) ||
+          order.quantity <= 0 || order.filledQuantity < 0 || order.filledQuantity > order.quantity ||
           order.pendingQuantity != (active ? order.quantity - order.filledQuantity : 0) ||
           (active && order.pendingQuantity == 0) ||
           (order.status == 'executed' && order.filledQuantity != order.quantity) ||

@@ -21,6 +21,13 @@ final class ChartViewport {
     return ChartViewport(start, start + visible);
   }
 
+  /// Convert a desired right-edge candle to the existing pan representation.
+  static double panForRight({required int length, required double zoom, required int right}) {
+    final count = ChartViewport.forSeries(length: length, zoom: zoom, followLive: true, pan: 0).count;
+    if (count == 0) return 0;
+    return (length - 1 - right.clamp(count - 1, length - 1)) * 8.0;
+  }
+
   double center(int index, double width) =>
       AdvancedChart.candleCenter(index - start, count, width);
   int indexAt(double x, double width) {
@@ -31,18 +38,18 @@ final class ChartViewport {
 
 /// Pure OHLC aggregation and indicators. Does not invent missing data.
 abstract final class AdvancedChart {
-  static int firstCompleteIndex(ChartIndicator indicator) => switch (indicator) {
+  static int firstCompleteIndex(ChartIndicator indicator, {int? period}) => switch (indicator) {
     ChartIndicator.none => 0,
-    ChartIndicator.sma || ChartIndicator.ema || ChartIndicator.bollinger => 19,
-    ChartIndicator.rsi => 14,
+    ChartIndicator.sma || ChartIndicator.ema || ChartIndicator.bollinger => (period ?? 20) - 1,
+    ChartIndicator.rsi => period ?? 14,
     ChartIndicator.macd => 33,
   };
 
   /// Keep the requested range by default. Optional fit removes only the
   /// leading warm-up region, never fabricating observations.
   static int visibleStart({required int requestedStart, required int candleCount,
-      required ChartIndicator indicator, required bool fitIndicator}) {
-    final first = firstCompleteIndex(indicator);
+      required ChartIndicator indicator, required bool fitIndicator, int? period}) {
+    final first = firstCompleteIndex(indicator, period: period);
     if (!fitIndicator || candleCount <= first) return requestedStart;
     return math.max(requestedStart, first);
   }
@@ -88,6 +95,13 @@ abstract final class AdvancedChart {
     }
     return List.unmodifiable(result);
   }
+  /// Reuse completed aggregate buckets; only the active bucket is rebuilt.
+  static List<PriceCandle> appendActive(List<PriceCandle> completed, PriceCandle? active, int minutes) {
+    if (active == null) return completed;
+    if (minutes <= 1) return List.unmodifiable([...completed, active]);
+    final tail=aggregate([if(completed.isNotEmpty) completed.last, active],minutes);
+    return List.unmodifiable([...completed.take(math.max(0,completed.length-1)), ...tail]);
+  }
   static List<double?> sma(List<double> values, int period) {
     var sum = 0.0;
     return List.generate(values.length, (i) {
@@ -128,18 +142,24 @@ abstract final class AdvancedChart {
     }
     return [middle,upper,lower];
   }
-  static List<List<double?>> indicatorLines(ChartIndicator indicator, List<double> values) => switch (indicator) {
+  static List<List<double?>> indicatorLines(ChartIndicator indicator, List<double> values, {int? period}) {
+    if (period != null && (period < 2 || period > 200)) throw ArgumentError.value(period, 'period');
+    return switch (indicator) {
     ChartIndicator.none => [],
-    ChartIndicator.sma => [sma(values, 20)],
-    ChartIndicator.ema => [ema(values, 20)],
-    ChartIndicator.bollinger => bands(values),
-    ChartIndicator.rsi => [rsi(values)],
+    ChartIndicator.sma => [sma(values, period ?? 20)],
+    ChartIndicator.ema => [ema(values, period ?? 20)],
+    ChartIndicator.bollinger => bands(values, period: period ?? 20),
+    ChartIndicator.rsi => [rsi(values, period: period ?? 14)],
     ChartIndicator.macd => macd(values),
   };
-  static List<List<double?>> macd(List<double> values) {
-    final fast=ema(values,12), slow=ema(values,26);
+  }
+  static List<List<double?>> macd(List<double> values, {int fastPeriod=12, int slowPeriod=26, int signalPeriod=9}) {
+    if (fastPeriod < 2 || slowPeriod <= fastPeriod || slowPeriod > 200 || signalPeriod < 2 || signalPeriod > 200) {
+      throw ArgumentError('Invalid MACD periods');
+    }
+    final fast=ema(values,fastPeriod), slow=ema(values,slowPeriod);
     final line=List<double?>.generate(values.length,(i)=>fast[i]==null||slow[i]==null?null:fast[i]!-slow[i]!);
-    final signal=ema(line.whereType<double>().toList(),9);
+    final signal=ema(line.whereType<double>().toList(),signalPeriod);
     final aligned = [...List<double?>.filled(values.length-signal.length,null),...signal];
     final histogram = List<double?>.generate(values.length, (i) =>
         line[i] == null || aligned[i] == null ? null : line[i]! - aligned[i]!);

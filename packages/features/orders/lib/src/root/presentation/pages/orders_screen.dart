@@ -15,19 +15,21 @@ class OrdersScreen extends StatelessWidget {
     required this.navigator,
     this.side,
     this.previousOrder,
+    this.initialProduct,
     super.key,
   });
   final String fundId;
   final TradeExchange exchange;
   final TradeSide? side;
   final OrderDto? previousOrder;
+  final String? initialProduct;
   final AppNavigator navigator;
 
   @override
   Widget build(BuildContext context) => BlocProvider(
     create: (_) => GetIt.instance<OrderPlacementBloc>()
       ..add(
-        OrderPlacementStarted(fundId: fundId, exchange: exchange, side: side, previousOrder: previousOrder),
+        OrderPlacementStarted(fundId: fundId, exchange: exchange, side: side, previousOrder: previousOrder, initialProduct: initialProduct),
       ),
     child: OrdersContent(navigator: navigator),
   );

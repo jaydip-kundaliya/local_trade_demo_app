@@ -5,6 +5,7 @@ import 'package:get_it/get_it.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../domain/entities/fund_details.dart';
 import 'related_instruments_page.dart';
+import 'fund_disclosures.dart';
 
 /// Historical returns use the last stored observation, never a live quote
 /// against a stale date. No synthetic financial statement values are invented.
@@ -41,33 +42,24 @@ class _FundInsightsState extends State<FundInsights> {
   Widget _card(String title,List<Widget> children)=>AppCard(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[AppSectionHeader(title:title),const SizedBox(height:8),...children]));
   @override Widget build(BuildContext context){
     final f=widget.fund;
-    final points=f.priceHistory.threeMonths.where((p)=>p.value.isFinite&&p.value>0).toList()..sort((a,b)=>a.date.compareTo(b.date));
-    final latest=points.lastOrNull;
     final orders=_orders;
     final matching=orders?.where((o)=>o.fundId==f.id&&o.exchange.toUpperCase()==f.exchange.code).toList()??const <OrderDto>[];
     final owned=orders==null?null:_positions.ownedQuantityFromOrders(orders,fundId:f.id,exchange:f.exchange);
     final available=orders==null?null:_positions.availableSellQuantityFromOrders(orders,fundId:f.id,exchange:f.exchange);
     final active=matching.where((o)=>OrderStore.isActive(o.status)).toList();
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      _card('Historical performance',[
-        const Text('Bundled closing-price history · not live historical exchange data'),
-        if(latest!=null)Text('Last sample: ${latest.date.toIso8601String().substring(0,10)}'),
-        for(final (label,days) in [('1 week',7),('1 month',30),('3 months',90),('1 year',365)]) _line(label,FundPerformance.returnFor(points,days)?.toStringAsFixed(2)==null?'Unavailable':'${FundPerformance.returnFor(points,days)!.toStringAsFixed(2)}%'),
-        if(points.isNotEmpty) ...[_line('Sample high','₹${points.map((p)=>p.value).reduce((a,b)=>a>b?a:b).toStringAsFixed(2)}'),_line('Sample low','₹${points.map((p)=>p.value).reduce((a,b)=>a<b?a:b).toStringAsFixed(2)}')],
-        _line('52-week range','Unavailable'),_line('Circuit limits','Unavailable'),
-      ]),const SizedBox(height:16),
       _card('Your holdings & open orders',[
         if(_error)TextButton(onPressed:_load,child:const Text('Retry loading orders'))else if(orders==null)const LinearProgressIndicator()else ...[
-          if(PrivacyModeScope.of(context))const Text('Trading quantities hidden')else ...[_line('Owned quantity','$owned'),_line('Available to sell','$available')],
+          if(PrivacyModeScope.of(context))const Text('Trading quantities hidden')else ...[_line('Owned quantity','$owned'),_line('Total available across products','$available')],
           _line('Open orders','${active.length}'),
           for(final o in active) ListTile(contentPadding:EdgeInsets.zero,title:Text('${o.side.toUpperCase()} · ${o.orderType}'),subtitle:Text(o.status),trailing:SensitiveValueText('${o.pendingQuantity} pending',type:SensitiveValueType.quantity)),
-          const Text('Exchange-specific, full-cash ownership model.'),
+          const Text('Full-cash ownership. Product-specific holdings cannot be sold from another product; legacy pooled holdings retain their original scope.'),
         ],
       ]),const SizedBox(height:16),
-      _card('Fundamentals & disclosures',[
-        const Text('The offline catalogue has no verified financial statement, ownership or corporate-action feed.'),
-        for(final label in ['Market cap','P/E','EPS','ROE','Dividend yield','Shareholding','Financial statements','Corporate actions','Company news'])_line(label,'Unavailable'),
-      ]),const SizedBox(height:16),
+      if(f.instrumentType == FundInstrumentType.equity) ...[
+        FundDisclosures(key: ValueKey(f.marketKey),fund:f,onOpenFund:widget.onOpenFund),
+        const SizedBox(height:AppSpacing.lg),
+      ],
       _card('Related instruments',[
         FutureBuilder<List<FundDto>>(future:_catalogue,builder:(context,snapshot){
           if(snapshot.hasError)return const Text('Related instruments unavailable');

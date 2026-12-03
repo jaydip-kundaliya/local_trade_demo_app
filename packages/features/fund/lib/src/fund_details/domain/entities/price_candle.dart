@@ -1,3 +1,4 @@
+import 'package:core_data/core_data.dart';
 class PriceCandle {
   const PriceCandle({
     required this.startedAt,
@@ -64,20 +65,17 @@ class CandleSeriesUpdate {
 /// All bucket timestamps are real UTC instants. Calendar dates and session
 /// boundaries are computed in the simulated exchange timezone (IST).
 abstract final class ChartMarketClock {
-  static const offset = Duration(hours: 5, minutes: 30);
-  static const sessionMinutes = 375;
+  static const offset = DemoMarketRules.istOffset;
+  static const sessionMinutes = DemoMarketRules.closeMinute - DemoMarketRules.openMinute;
 
-  static DateTime ist(DateTime instant) => instant.toUtc().add(offset);
-  static DateTime sessionDate(DateTime instant) {
-    final local = ist(instant);
-    return DateTime.utc(local.year, local.month, local.day);
-  }
+  static DateTime ist(DateTime instant) => DemoMarketRules.ist(instant);
+  static DateTime sessionDate(DateTime instant) => DemoMarketRules.sessionDate(instant);
 
   static DateTime dayStart(DateTime instant) => sessionDate(instant).subtract(offset);
   static DateTime sessionOpen(DateTime instant) =>
-      dayStart(instant).add(const Duration(hours: 9, minutes: 15));
+      DemoMarketRules.regularOpen(instant);
   static DateTime sessionClose(DateTime instant) =>
-      sessionOpen(instant).add(const Duration(minutes: sessionMinutes));
+      DemoMarketRules.regularClose(instant);
   static DateTime minuteStart(DateTime instant) => DateTime.fromMillisecondsSinceEpoch(
     instant.millisecondsSinceEpoch ~/ 60000 * 60000, isUtc: true,
   );
