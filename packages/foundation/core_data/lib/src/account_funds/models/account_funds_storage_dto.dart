@@ -7,6 +7,8 @@ class AccountFundsStorageDto {
     this.reservedBalance = 0,
     this.utilisedBalance = 0,
     this.settledBalance,
+    this.withdrawals = const [],
+    this.primaryBankId,
   });
 
   factory AccountFundsStorageDto.empty() => const AccountFundsStorageDto(
@@ -20,6 +22,8 @@ class AccountFundsStorageDto {
     }
     return AccountFundsStorageDto(
       availableBalance: (json['availableBalance'] as num).toDouble(),
+      primaryBankId: json['primaryBankId'] as String?,
+      withdrawals: List<LocalFundDepositDto>.unmodifiable((json['withdrawals'] as List? ?? const []).map((v) => LocalFundDepositDto.fromJson(v as Map<String, dynamic>))),
       deposits: List<LocalFundDepositDto>.unmodifiable(
         (json['deposits'] as List).map((value) {
           if (value is! Map<String, dynamic>) {
@@ -36,9 +40,13 @@ class AccountFundsStorageDto {
   final double utilisedBalance;
   final double? settledBalance;
   final List<LocalFundDepositDto> deposits;
+  final List<LocalFundDepositDto> withdrawals;
+  final String? primaryBankId;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
     'availableBalance': availableBalance,
+    'primaryBankId': primaryBankId,
+    'withdrawals': withdrawals.map((v) => v.toJson()).toList(),
     'deposits': deposits.map((deposit) => deposit.toJson()).toList(),
   };
 }

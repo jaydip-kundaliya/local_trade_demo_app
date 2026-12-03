@@ -53,6 +53,8 @@ dependencies:
   injectable: ^3.0.0
   fund:
     path: packages/features/fund
+  account_funds:
+    path: packages/features/account_funds
   portfolio:
     path: packages/features/portfolio
   orderbook:

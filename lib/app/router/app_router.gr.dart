@@ -125,3 +125,9 @@ class RelatedInstrumentsRouteArgs {
   final String fundId;
   final TradeExchange exchange;
 }
+
+class AccountFundsRoute extends PageRouteInfo<void> {
+  const AccountFundsRoute({List<PageRouteInfo>? children}) : super(AccountFundsRoute.name, initialChildren: children);
+  static const String name = 'AccountFundsRoute';
+  static PageInfo page = PageInfo(name, builder: (data) => const AccountFundsRoutePage());
+}

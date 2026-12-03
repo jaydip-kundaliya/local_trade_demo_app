@@ -56,8 +56,9 @@ final class OrderPlacementRepositoryImpl implements OrderPlacementRepository {
 
   @override
   Future<double> addFunds(double amount) async {
+    final preferredBank = (await _accountFundsLocalApi.read()).primaryBankId;
     final bank = _accountFundsLocalApi.linkedBanks.firstWhere(
-      (item) => item.isPrimary,
+      (item) => preferredBank == null ? item.isPrimary : item.id == preferredBank,
       orElse: () => _accountFundsLocalApi.linkedBanks.first,
     );
     var remainingPaise = (amount * 100).round();

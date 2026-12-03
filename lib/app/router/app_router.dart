@@ -20,6 +20,7 @@ class AppRouter extends RootStackRouter {
     AutoRoute(page: SearchRoute.page, path: '/search'),
     AutoRoute(page: FundDetailsRoute.page, path: '/fund-details'),
     AutoRoute(page: RelatedInstrumentsRoute.page, path: '/related-instruments'),
+    AutoRoute(page: AccountFundsRoute.page, path: '/account-funds'),
     AutoRoute(page: LicenceRoute.page, path: '/licence'),
   ];
 }

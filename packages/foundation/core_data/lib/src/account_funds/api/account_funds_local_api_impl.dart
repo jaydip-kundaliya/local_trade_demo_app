@@ -5,6 +5,7 @@ import 'package:injectable/injectable.dart';
 
 import '../../cache/key_value_storage.dart';
 import '../../orderbook/store/order_store.dart';
+import '../../orderbook/models/order_dto.dart';
 import '../../orderbook/api/orderbook_local_api_impl.dart';
 import '../models/order_cash_ledger.dart';
 import '../demo/demo_linked_banks.dart';
@@ -61,7 +62,7 @@ final class AccountFundsLocalApiImpl implements AccountFundsLocalApi {
     return _runMutation(() async {
       await Future<void>.delayed(_requestDelay);
       final store = _orders;
-      if (store == null || _database == null) return _credit(depositId: depositId, amount: amount, bankId: bankId);
+      if (store == null) return _credit(depositId: depositId, amount: amount, bankId: bankId);
       late AccountFundsStorageDto credited;
       await store.mutate((orders) async {
         credited = await _credit(depositId: depositId, amount: amount, bankId: bankId);
@@ -81,6 +82,7 @@ final class AccountFundsLocalApiImpl implements AccountFundsLocalApi {
       if (id.isEmpty) {
         throw const AccountFundsException('Deposit ID is required.');
       }
+      if (!amount.isFinite || amount > maxAddPaise / 100) throw const AccountFundsException('Invalid transfer amount; maximum ₹10,000.');
       final amountPaise = _toPaise(amount);
       if (amountPaise <= 0) {
         throw const AccountFundsException('Enter an amount greater than ₹0.');
@@ -103,6 +105,8 @@ final class AccountFundsLocalApiImpl implements AccountFundsLocalApi {
         availableBalance: _toRupees(
           _toPaise(current.availableBalance) + amountPaise,
         ),
+        withdrawals: current.withdrawals,
+        primaryBankId: current.primaryBankId,
         deposits: List<LocalFundDepositDto>.unmodifiable([
           ...current.deposits,
           LocalFundDepositDto(
@@ -149,6 +153,8 @@ final class AccountFundsLocalApiImpl implements AccountFundsLocalApi {
       final debited = AccountFundsStorageDto(
         availableBalance: _toRupees(currentPaise - amountPaise),
         deposits: current.deposits,
+        withdrawals: current.withdrawals,
+        primaryBankId: current.primaryBankId,
       );
       await _storage.setString(storageKey, jsonEncode(debited.toJson()));
       final snapshot = await _snapshot(debited);
@@ -156,6 +162,55 @@ final class AccountFundsLocalApiImpl implements AccountFundsLocalApi {
       return snapshot;
     });
   }
+
+  @override
+  Future<AccountFundsStorageDto> withdrawFunds({required String withdrawalId, required double amount, required String bankId}) => _walletMutation((base, orders) {
+    if (!amount.isFinite || amount > maxAddPaise / 100) throw const AccountFundsException('Invalid withdrawal amount; maximum ₹10,000.');
+    final paise = _toPaise(amount);
+    final id = withdrawalId.trim();
+    if (id.isEmpty || paise <= 0 || paise > maxAddPaise) {
+      throw const AccountFundsException('Enter a withdrawal between ₹0.01 and ₹10,000.');
+    }
+    if (!linkedBanks.any((b) => b.id == bankId)) throw const AccountFundsException('Select a demo bank.');
+    if (base.withdrawals.any((w) => w.id == id)) throw const AccountFundsException('Withdrawal ID already exists.');
+    final ledger = OrderCashLedger(orders);
+    if (paise > ledger.availablePaise(_toPaise(base.availableBalance))) throw const AccountFundsException('Insufficient unreserved funds.');
+    return AccountFundsStorageDto(availableBalance: _toRupees(_toPaise(base.availableBalance) - paise), deposits: base.deposits,
+      primaryBankId: base.primaryBankId, withdrawals: List.unmodifiable([...base.withdrawals, LocalFundDepositDto(id: id, amount: _toRupees(paise), bankId: bankId, createdAt: DateTime.now())]));
+  });
+
+  @override
+  Future<AccountFundsStorageDto> selectPrimaryBank(String bankId) => _walletMutation((base, orders) {
+    if (!linkedBanks.any((b) => b.id == bankId)) throw const AccountFundsException('Unknown demo bank.');
+    return AccountFundsStorageDto(availableBalance: base.availableBalance, deposits: base.deposits, withdrawals: base.withdrawals, primaryBankId: bankId);
+  });
+
+  @override
+  Future<AccountFundsStorageDto> resetWallet() => _walletMutation((base, orders) {
+    if (orders.isNotEmpty) throw const AccountFundsException('Reset is blocked while any trading history exists.');
+    return AccountFundsStorageDto(availableBalance: 0, deposits: const [], primaryBankId: base.primaryBankId);
+  });
+
+  Future<AccountFundsStorageDto> _walletMutation(AccountFundsStorageDto Function(AccountFundsStorageDto, List<OrderDto>) change) => _runMutation(() async {
+    late AccountFundsStorageDto saved;
+    Future<void> commit(List<OrderDto> orders) async {
+      saved = change(await _readStored(), orders);
+      if (_database != null) {
+        await _database.writeWallet(saved);
+      } else {
+        await _storage.setString(storageKey, jsonEncode(saved.toJson()));
+      }
+    }
+    final store = _orders;
+    if (store == null) {
+      await commit(const []);
+    } else {
+      await store.mutate((orders) async { await commit(orders); return orders; });
+    }
+    final result = await _snapshot(saved);
+    _balanceChanges.add(result.availableBalance);
+    return result;
+  });
 
   Future<T> _runMutation<T>(Future<T> Function() mutation) async {
     final previous = _pendingMutation;
@@ -199,6 +254,8 @@ final class AccountFundsLocalApiImpl implements AccountFundsLocalApi {
       utilisedBalance: _toRupees(ledger.utilisedPaise),
       settledBalance: _toRupees(cash + ledger.settledPaise),
       deposits: base.deposits,
+      withdrawals: base.withdrawals,
+      primaryBankId: base.primaryBankId,
     );
   }
 

@@ -13,5 +13,9 @@ abstract interface class AccountFundsLocalApi {
     required String bankId,
   });
 
+  Future<AccountFundsStorageDto> withdrawFunds({required String withdrawalId, required double amount, required String bankId});
+  Future<AccountFundsStorageDto> selectPrimaryBank(String bankId);
+  Future<AccountFundsStorageDto> resetWallet();
+
   Future<AccountFundsStorageDto> debitFunds({required double amount});
 }

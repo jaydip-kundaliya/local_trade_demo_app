@@ -1,3 +1,4 @@
+import 'package:account_funds/account_funds.dart';
 import 'package:fund/fund.dart';
 import 'package:portfolio/portfolio.dart';
 import 'package:orderbook/orderbook.dart';
@@ -88,4 +89,10 @@ class RelatedInstrumentsRoutePage extends StatelessWidget {
   final String fundId;
   final TradeExchange exchange;
   @override Widget build(BuildContext context) => RelatedInstrumentsScreen(fundId: fundId, exchange: exchange, navigator: AppNavigationScope.of(context));
+}
+
+@RoutePage(name: 'AccountFundsRoute')
+class AccountFundsRoutePage extends StatelessWidget {
+  const AccountFundsRoutePage({super.key});
+  @override Widget build(BuildContext context) => WalletPage(navigator: AppNavigationScope.of(context));
 }

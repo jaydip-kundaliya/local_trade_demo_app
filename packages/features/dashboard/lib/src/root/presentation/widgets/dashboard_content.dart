@@ -87,7 +87,7 @@ class _DashboardContentState extends State<DashboardContent> {
   Widget _section(String section, MarketState state) => switch(section){
     'Indices'=>const DashboardMarketIndices(),
     'Portfolio'=>DashboardPortfolioPreview(onPortfolio:widget.navigator?.goToPortfolio),
-    'Quick actions'=>DashboardQuickActions(onSearch:_search,onOrders:widget.navigator?.goToOrders),
+    'Quick actions'=>DashboardQuickActions(onSearch:_search,onOrders:widget.navigator?.goToOrders,onFunds:widget.navigator?.openAccountFunds),
     'Featured'=>const DashboardBannerCarousel(),
     'Market breadth'=>DashboardBreadth(state:state),
     'Sector performance'=>DashboardSectors(state:state),
