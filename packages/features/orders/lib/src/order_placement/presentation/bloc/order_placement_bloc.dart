@@ -69,7 +69,9 @@ class OrderPlacementBloc
     on<OrderReviewPreferenceChanged>((event, emit) {
       if (state.isPlacingOrder || state.isAddingFunds) return;
       emit(state.copyWith(reviewBeforeSubmit: event.enabled));
-      unawaited(_queueStorage(() async { await _draftStorage?.setString('order_review_preference_v1', '${event.enabled}'); }).catchError((Object _) {}));
+      unawaited(_queueStorage(() async { await _draftStorage?.setString('order_review_preference_v1', '${event.enabled}'); }).catchError((Object error, StackTrace stack) {
+        AppErrorReporter.report('orders.draftStorage', error, stack);
+      }));
     });
     on<OrderReviewRequested>(_review);
     on<OrderReviewCancelled>(
@@ -291,7 +293,9 @@ class OrderPlacementBloc
     _requestId = null;
     final draft = next.draft;
     if (draft != null) {
-      unawaited(_saveRecovery(draft).catchError((Object _) {}));
+      unawaited(_saveRecovery(draft).catchError((Object error, StackTrace stack) {
+        AppErrorReporter.report('orders.draftStorage', error, stack);
+      }));
     }
     emit(
       next.copyWith(

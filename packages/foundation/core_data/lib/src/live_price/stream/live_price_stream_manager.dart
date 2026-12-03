@@ -1,3 +1,4 @@
+import '../../error/app_error_reporter.dart';
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -89,6 +90,7 @@ class LivePriceStreamManager with WidgetsBindingObserver {
     _nativeSubscription = _platform.batches.listen(
       _handleNativeBatch,
       onError: (Object error, StackTrace stackTrace) {
+        AppErrorReporter.report('market.nativeStream', error, stackTrace);
         final exception = LivePriceException(
           'Native price stream failed.',
           error,
@@ -165,8 +167,8 @@ class LivePriceStreamManager with WidgetsBindingObserver {
       }
     }
     lease.seeds = next;
-    await _platform.unsubscribe(nativeUnsubscribe);
-    await _platform.subscribe(nativeSubscribe);
+    if (nativeUnsubscribe.isNotEmpty) await _platform.unsubscribe(nativeUnsubscribe);
+    if (nativeSubscribe.isNotEmpty) await _platform.subscribe(nativeSubscribe);
   });
 
   Future<void> _disposeLease(_Lease lease) => _serialize(() async {
@@ -186,13 +188,19 @@ class LivePriceStreamManager with WidgetsBindingObserver {
     lease.disposed = true;
     lease.seeds = const {};
     _leases.remove(lease.id);
-    await _platform.unsubscribe(nativeUnsubscribe);
-    await lease.close();
+    try {
+      if (nativeUnsubscribe.isNotEmpty) await _platform.unsubscribe(nativeUnsubscribe);
+    } finally {
+      await lease.close();
+    }
   });
 
   Future<void> _serialize(Future<void> Function() operation) {
     final result = _operations.then((_) => operation());
-    _operations = result.catchError((Object _) {});
+    // Keep the queue usable after a failed operation; the caller receives result.
+    _operations = result.catchError((Object error, StackTrace stack) {
+      AppErrorReporter.report('market.subscriptionOperation', error, stack);
+    });
     return result;
   }
 
@@ -212,7 +220,9 @@ class LivePriceStreamManager with WidgetsBindingObserver {
           final fund = _funds[seed.fundId];
           if (fund != null && DemoMarketRules.contractUnavailable(fund.instrumentType, fund.expiryDate, DateTime.now())) {
             if (_expiredSubscriptions.add(tick.instrumentId)) {
-              unawaited(_serialize(() => _platform.unsubscribe([tick.instrumentId])).catchError((Object _) {}));
+              unawaited(_serialize(() => _platform.unsubscribe([tick.instrumentId])).catchError((Object error, StackTrace stack) {
+                AppErrorReporter.report('market.expiredUnsubscribe', error, stack);
+              }));
             }
             continue;
           }
@@ -250,6 +260,7 @@ class LivePriceStreamManager with WidgetsBindingObserver {
         }
       }
     } on Object catch (error, stackTrace) {
+      AppErrorReporter.report('market.decodeBatch', error, stackTrace);
       final exception = LivePriceException(
         'Invalid native price batch.',
         error,

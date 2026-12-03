@@ -80,3 +80,5 @@ export 'src/order_execution/demo_basket_preview.dart';
 export 'src/order_execution/expiry_settlement.dart';
 
 export 'src/trading/api/observed_chart_history.dart';
+
+export 'src/error/app_error_reporter.dart';

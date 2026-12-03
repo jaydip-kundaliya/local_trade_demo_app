@@ -1,3 +1,4 @@
+import '../../error/app_error_reporter.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../../live_price/models/live_price_tick.dart';
@@ -82,7 +83,8 @@ final class ObservedChartHistory {
         }
       });
       _prunedOn = DemoMarketRules.sessionDate(now);
-    } catch (_) {
+    } catch (error, stack) {
+      AppErrorReporter.report('chart.historyWrite', error, stack);
       recordingFailed = true;
     } finally {
       _queued--;

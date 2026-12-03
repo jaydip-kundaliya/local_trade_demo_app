@@ -24,12 +24,19 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
   LivePriceLease? _lease;
   StreamSubscription<LivePriceBatch>? _liveSubscription;
   Future<List<SearchableFund>>? _loadFuture;
+  bool _closing = false;
 
   @override
   Future<void> close() async {
-    await _liveSubscription?.cancel();
-    await _lease?.dispose();
-    return super.close();
+    _closing = true;
+    try {
+      await _liveSubscription?.cancel();
+      await _lease?.dispose();
+    } catch (error, stack) {
+      AppErrorReporter.report('search.dispose', error, stack);
+    } finally {
+      await super.close();
+    }
   }
 
   Future<void> _load(SearchEvent event, Emitter<SearchState> emit) async {
@@ -37,6 +44,7 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
     emit(state.copyWith(status: SearchStatus.loading, clearError: true));
     try {
       final loaded = await (_loadFuture ??= _repository.getFunds());
+      if (_closing || emit.isDone) return;
       final livePrices = <String, LivePriceTick>{};
       for (final fund in loaded) {
         final cached = _livePrices.latestFor(fund.marketKey);
@@ -53,19 +61,21 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
         ),
       );
       _watch(visible);
-    } on Object catch (error) {
+    } on Object catch (error, stack) {
+      AppErrorReporter.report('search.load', error, stack);
+      if (_closing || emit.isDone) return;
       _loadFuture = null;
       emit(
         state.copyWith(
           status: SearchStatus.error,
-          errorMessage: error.toString(),
+          errorMessage: 'Unable to load instruments. Please retry.',
         ),
       );
     }
   }
 
   void _changeQuery(SearchQueryChanged event, Emitter<SearchState> emit) {
-    if (state.status != SearchStatus.loaded) return;
+    if (_closing || state.status != SearchStatus.loaded || event.query == state.query) return;
     final visible = _filter(
       state.allFunds,
       event.query,
@@ -88,6 +98,7 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
   }
 
   void _watch(List<SearchableFund> funds) {
+    if (_closing) return;
     final seeds = funds.map(
       (fund) => LiveInstrumentSeed.fromPrices(
         marketKey: fund.marketKey,
@@ -110,10 +121,15 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
       final acquired = _livePrices.acquire(instruments: seeds);
       _lease = acquired;
       _liveSubscription = acquired.stream.listen(
-        (batch) { if (!isClosed) add(SearchLivePricesReceived(batch)); },
+        (batch) { if (!_closing && !isClosed) add(SearchLivePricesReceived(batch)); },
+        onError: (Object error, StackTrace stack) {
+          AppErrorReporter.report('search.liveStream', error, stack);
+        },
       );
     } else {
-      unawaited(lease.update(seeds));
+      unawaited(lease.update(seeds).catchError((Object error, StackTrace stack) {
+        AppErrorReporter.report('search.updateLease', error, stack);
+      }));
     }
   }
 

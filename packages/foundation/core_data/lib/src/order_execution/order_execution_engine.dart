@@ -1,3 +1,4 @@
+import '../error/app_error_reporter.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'demo_market_rules.dart';
@@ -80,7 +81,9 @@ class OrderExecutionEngine {
         await _expireDayOrders();
         await _synchronizeLease();
         await _evaluateLatest();
-      }).catchError((Object _) {}));
+      }).catchError((Object error, StackTrace stack) {
+        AppErrorReporter.report('execution.background', error, stack);
+      }));
     });
     await _evaluateLatest();
   }
@@ -90,14 +93,18 @@ class OrderExecutionEngine {
     unawaited(_enqueue(() async {
       await _expireDayOrders();
       await _synchronizeLease();
-    }).catchError((Object _) {}));
+    }).catchError((Object error, StackTrace stack) {
+        AppErrorReporter.report('execution.background', error, stack);
+      }));
   }
 
   void _onPrices(LivePriceBatch batch) {
     unawaited(
       _enqueue(() async {
         await _evaluateBatch(batch.updates);
-      }).catchError((Object _) {}),
+      }).catchError((Object error, StackTrace stack) {
+        AppErrorReporter.report('execution.background', error, stack);
+      }),
     );
   }
 
