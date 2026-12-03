@@ -1,3 +1,4 @@
+import 'package:reports/reports.dart';
 import 'package:fund/dependency_injection.dart';
 import 'package:account_funds/account_funds.dart';
 import 'package:portfolio/portfolio.dart';
@@ -28,6 +29,7 @@ void configureDependencies() {
   registerOrdersDependencies(getIt);
   registerOrderBookDependencies(getIt);
   registerPortfolioDependencies(getIt);
+  registerReportsDependencies(getIt);
   registerWalletDependencies(getIt);
   registerFundDependencies(getIt);
   registerDashboardDependencies(getIt);

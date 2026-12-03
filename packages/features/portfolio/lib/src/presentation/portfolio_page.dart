@@ -36,7 +36,7 @@ class _PortfolioContentState extends State<_PortfolioContent> {
         _summary(s),const SizedBox(height:12),
         Wrap(spacing:6,children:[for(final t in ['Holdings','Positions','Closed','Analytics'])ChoiceChip(label:Text(t),selected:tab==t,onSelected:(_)=>setState(()=>tab=t))]),
         const SizedBox(height:8),
-        if(tab=='Analytics')..._analytics(s) else ...[
+        if(tab=='Analytics')...[TextButton.icon(onPressed:widget.navigator.openReports,icon:const Icon(Icons.bar_chart),label:const Text('Reports & trading analytics')),..._analytics(s)] else ...[
           TextField(onChanged:(v)=>setState(()=>query=v),decoration:const InputDecoration(prefixIcon:Icon(Icons.search),hintText:'Search instruments')),
           Wrap(spacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[DropdownButton<String>(value:segment,items:[for(final t in ['All','Equity','Futures','Options'])DropdownMenuItem(value:t,child:Text(t))],onChanged:(v)=>setState(()=>segment=v??'All')),DropdownButton<String>(value:sort,items:[for(final t in ['Name','Value','P&L'])DropdownMenuItem(value:t,child:Text('Sort: $t'))],onChanged:(v)=>setState(()=>sort=v??'Name'))]),
           Text(tab=='Holdings'?'Equity inventory (all products, as held by the current engine).':tab=='Positions'?'All open long positions, including equity holdings.':'Instruments with zero remaining quantity.'),

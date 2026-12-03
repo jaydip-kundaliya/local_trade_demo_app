@@ -131,3 +131,9 @@ class AccountFundsRoute extends PageRouteInfo<void> {
   static const String name = 'AccountFundsRoute';
   static PageInfo page = PageInfo(name, builder: (data) => const AccountFundsRoutePage());
 }
+
+class ReportsRoute extends PageRouteInfo<void> {
+  const ReportsRoute({List<PageRouteInfo>? children}) : super(ReportsRoute.name, initialChildren: children);
+  static const String name = 'ReportsRoute';
+  static PageInfo page = PageInfo(name, builder: (data) => const ReportsRoutePage());
+}

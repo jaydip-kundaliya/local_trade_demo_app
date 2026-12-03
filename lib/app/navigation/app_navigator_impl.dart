@@ -55,6 +55,9 @@ final class AppNavigatorImpl implements AppNavigator {
   Future<void> openAccountFunds() async { await _router.push<void>(const AccountFundsRoute()); }
 
   @override
+  Future<void> openReports() async { await _router.push<void>(const ReportsRoute()); }
+
+  @override
   Future<void> openOrderBook() async => goToOrders();
 
   @override

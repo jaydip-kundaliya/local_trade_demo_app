@@ -38,6 +38,7 @@ abstract interface class AppNavigator {
   Future<void> openRelatedInstruments({required String fundId, required TradeExchange exchange});
   Future<void> openOrderBook();
   Future<void> openAccountFunds();
+  Future<void> openReports();
   Future<void> openLicenceInformation();
   Future<void> pop([SearchResult? result]);
 }

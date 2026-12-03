@@ -143,7 +143,7 @@ class ProfileContent extends StatelessWidget {
           _tile(Icons.badge_outlined,'Personal Details','Edit local name, email and phone',()=>_edit(context,account)),
           _tile(Icons.account_balance_outlined,'Bank & Demat Details','Manage demo bank selection',navigator?.openAccountFunds),
           _tile(Icons.show_chart,'Trading Segments','Equity, Futures & Options',()=>_settingsPage(context,'Trading Segments',cubit,(ctx,s)=>[_toggle(Icons.show_chart,'Equity','Saved for the future trading engine',s.equityEnabled,(v)=>cubit.update((p)=>p.copyWith(equityEnabled:v))),_toggle(Icons.timeline,'Futures','Saved preference',s.futuresEnabled,(v)=>cubit.update((p)=>p.copyWith(futuresEnabled:v))),_toggle(Icons.bar_chart,'Options','Saved preference',s.optionsEnabled,(v)=>cubit.update((p)=>p.copyWith(optionsEnabled:v)))])),
-          _tile(Icons.description_outlined,'Documents & Reports','Statements and contract notes',()=>_notice(context,'Documents & Reports','Demo statements and trading reports are not available until Orders and Reports are implemented.')),
+          _tile(Icons.description_outlined,'Documents & Reports','Statements and contract notes',navigator?.openReports),
         ]),
         _section('Trading & App',[
           _tile(Icons.tune,'Order Preferences','${p.defaultOrderSide.name} · ${p.defaultOrderType.name} · ${p.defaultProductType.name}',()=>_settingsPage(context,'Order Preferences',cubit,(ctx,s)=>[

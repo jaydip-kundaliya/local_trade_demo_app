@@ -1,3 +1,4 @@
+import 'package:reports/reports.dart';
 import 'package:account_funds/account_funds.dart';
 import 'package:fund/fund.dart';
 import 'package:portfolio/portfolio.dart';
@@ -95,4 +96,10 @@ class RelatedInstrumentsRoutePage extends StatelessWidget {
 class AccountFundsRoutePage extends StatelessWidget {
   const AccountFundsRoutePage({super.key});
   @override Widget build(BuildContext context) => WalletPage(navigator: AppNavigationScope.of(context));
+}
+
+@RoutePage(name: 'ReportsRoute')
+class ReportsRoutePage extends StatelessWidget {
+  const ReportsRoutePage({super.key});
+  @override Widget build(BuildContext context) => ReportsPage(navigator: AppNavigationScope.of(context));
 }

@@ -57,6 +57,8 @@ dependencies:
     path: packages/features/account_funds
   portfolio:
     path: packages/features/portfolio
+  reports:
+    path: packages/features/reports
   orderbook:
     path: packages/features/orderbook
   orders:
