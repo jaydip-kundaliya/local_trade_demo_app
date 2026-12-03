@@ -14,6 +14,38 @@ class OrderBookRepository {
   final LivePriceStreamManager prices;
   Stream<OrderBookChange> get changes => store.changes;
   Future<List<OrderDto>> load() => store.getOrders();
+
+  Future<List<FundDto>>? _quoteCatalogue;
+
+  /// Resolve public quotes using the same catalogue and shared native streamer.
+  Future<LiveInstrumentSeed?> publicQuoteSeed(OrderDto order) async {
+    final List<FundDto> funds;
+    try {
+      funds = await (_quoteCatalogue ??= market.getFunds());
+    } catch (_) {
+      _quoteCatalogue = null;
+      rethrow;
+    }
+    final exchange = TradeExchange.parse(order.exchange);
+    final fund = funds.where((item) => item.id == order.fundId).firstOrNull;
+    final listing = fund?.listingFor(exchange);
+    if (fund == null || listing == null || listing.ltp <= 0 ||
+        listing.previousClose <= 0 || listing.tickSize <= 0) return null;
+    return LiveInstrumentSeed.fromPrices(
+      marketKey: MarketInstrumentKey(fundId: fund.id, exchange: exchange).value,
+      fundId: fund.id,
+      exchange: exchange,
+      symbol: fund.symbol,
+      ltp: listing.ltp,
+      previousClose: listing.previousClose,
+      tickSize: listing.tickSize,
+      assetType: switch (fund.instrumentType.toUpperCase()) {
+        'EQUITY' => LiveMarketAssetType.equity,
+        'FUTURE' => LiveMarketAssetType.future,
+        _ => LiveMarketAssetType.option,
+      },
+    );
+  }
   Future<PendingOrderModification?> pendingModification() async {
     final raw = await storage.getString(pendingKey);
     if (raw == null) return null;

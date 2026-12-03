@@ -94,14 +94,16 @@ class _BuyDetails extends StatelessWidget {
         const AppDivider(),
         _DetailRow(
           label: 'Estimated order value',
+          isMasked: false,
           value: state.estimatedOrderValue,
         ),
         _DetailRow(
           label: 'Estimated price allowance',
+          isMasked: false,
           value: (state.requiredFunds - state.estimatedOrderValue).clamp(0, double.infinity).toDouble(),
         ),
         const AppDivider(),
-        _DetailRow(label: 'Funds Required', value: state.requiredFunds),
+        _DetailRow(label: 'Funds Required', isMasked: false, value: state.requiredFunds),
         _DetailRow(label: 'Amount to Add', value: state.fundShortfall),
       ],
     ),
@@ -138,12 +140,14 @@ class _DetailRow extends StatelessWidget {
     this.value,
     this.textValue,
     this.type = SensitiveValueType.currency,
+    this.isMasked,
   });
 
   final String label;
   final double? value;
   final String? textValue;
   final SensitiveValueType type;
+  final bool? isMasked;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -156,6 +160,7 @@ class _DetailRow extends StatelessWidget {
         SensitiveValueText(
           textValue ?? FinancialFormatter.price(value!),
           type: type,
+          isMasked: isMasked,
           style: context.appTextStyles.tableValue,
         ),
       ],

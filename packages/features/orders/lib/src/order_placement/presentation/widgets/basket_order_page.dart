@@ -226,9 +226,9 @@ class _BasketOrderPageState extends State<BasketOrderPage> {
     await _save(BasketDraft(id: const Uuid().v4(), legs: []));
     await _refresh();
   });
-  Widget _money(String label, int? paise) => ListTile(dense: true,
+  Widget _money(String label, int? paise, {bool? isMasked}) => ListTile(dense: true,
     title: Text(label), trailing: paise == null ? const Text('Unavailable') :
-      SensitiveValueText(FinancialFormatter.price(paise / 100), type: SensitiveValueType.currency));
+      SensitiveValueText(FinancialFormatter.price(paise / 100), isMasked: isMasked, type: SensitiveValueType.currency));
   @override
   Widget build(BuildContext context) {
     final basket = _basket;
@@ -247,7 +247,7 @@ class _BasketOrderPageState extends State<BasketOrderPage> {
             if (_instruments[leg.id] != null) SensitiveValueText(FinancialFormatter.price(_instruments[leg.id]!.ltp), isMasked: false, type: SensitiveValueType.currency),
             if (_orders['order_${basket.requestId(leg)}'] != null) SensitiveValueText('${_orders['order_${basket.requestId(leg)}']!.filledQuantity}/${_orders['order_${basket.requestId(leg)}']!.quantity} filled', type: SensitiveValueType.quantity),
             SensitiveValueText('${leg.quantity}', type: SensitiveValueType.quantity),
-            if (leg.limitPrice != null) SensitiveValueText(FinancialFormatter.price(leg.limitPrice!), type: SensitiveValueType.currency),
+            if (leg.limitPrice != null) SensitiveValueText(FinancialFormatter.price(leg.limitPrice!), isMasked: false, type: SensitiveValueType.currency),
             Text(_orders['order_${basket.requestId(leg)}']?.status ?? (leg.acknowledged ? 'Acknowledged (history unavailable)' : basket.started ? 'Unresolved / not submitted' : 'Draft')),
             if (_legErrors[leg.id] != null) Text(_legErrors[leg.id]!),
             if (!basket.started) Row(children: [
@@ -263,7 +263,7 @@ class _BasketOrderPageState extends State<BasketOrderPage> {
           ])),
           if (!basket.started && basket.legs.length < 8) OutlinedButton(onPressed: _busy ? null : () => _edit(), child: const Text('Add instrument')),
           _money('Available cash', _cash), _money('Reserved cash', _reserved), _money('Existing deficit', _deficit),
-          _money('Remaining legs: estimated full cash', _required), _money('Hypothetical initial margin (not executable)', _margin),
+          _money('Remaining legs: estimated full cash', _required, isMasked: false), _money('Hypothetical initial margin (not executable)', _margin, isMasked: false),
           if (!basket.complete) FilledButton(onPressed: _busy || (!basket.started && !_reviewed) ? null : _submit,
             child: Text(basket.started ? 'Retry unresolved legs' : 'Review and submit')),
           if (basket.complete || !basket.started) TextButton(onPressed: _busy ? null : _reset, child: Text(basket.complete ? 'Start new basket' : 'Clear draft')),

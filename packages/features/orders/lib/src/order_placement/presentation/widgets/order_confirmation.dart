@@ -85,27 +85,27 @@ class OrderConfirmation extends StatelessWidget {
                         context,
                         'Executed Price',
                         _money(order.averagePrice!),
-                        type: SensitiveValueType.currency,
+
                       ),
                     if (draft.limitPrice != null)
                       _row(
                         context,
                         'Limit Price',
                         _money(draft.limitPrice!),
-                        type: SensitiveValueType.currency,
+
                       ),
                     if (draft.triggerPrice != null)
                       _row(
                         context,
                         'Trigger Price',
                         _money(draft.triggerPrice!),
-                        type: SensitiveValueType.currency,
+
                       ),
                     _row(
                       context,
                       'Order Value',
                       _money(order.orderValue),
-                      type: SensitiveValueType.currency,
+
                     ),
                   ],
                 ),

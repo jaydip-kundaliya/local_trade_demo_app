@@ -107,23 +107,23 @@ class OrderSummary extends StatelessWidget {
               const _CommittedFundingSummary(),
               if (execution != null) ...[
                 const Text('Estimated immediate fill quantity (before other orders)'),
-                SensitiveValueText('${execution.executableUnits}', type: SensitiveValueType.quantity),
+                SensitiveValueText('${execution.executableUnits}', isMasked: false, type: SensitiveValueType.quantity),
                 if (execution.displayedDepthUnits != null) ...[
                   const Text('Displayed opposite-side depth (informational)'),
-                  SensitiveValueText('${execution.displayedDepthUnits}', type: SensitiveValueType.quantity),
+                  SensitiveValueText('${execution.displayedDepthUnits}', isMasked: false, type: SensitiveValueType.quantity),
                 ],
                 if (execution.executableUnits > 0) ...[
                   const Text('Estimated immediate fill charges'),
-                  SensitiveValueText(FinancialFormatter.price(execution.chargesPaise / 100), type: SensitiveValueType.currency),
+                  SensitiveValueText(FinancialFormatter.price(execution.chargesPaise / 100), isMasked: false, type: SensitiveValueType.currency),
                 ],
                 const Text('Depth is illustrative; fills consume the shared simulated quote-bucket capacity.'),
               ],
               const Text('Indicative execution / limit value; not a guaranteed fill'),
-              if (indicative != null && gross != null) SensitiveValueText(FinancialFormatter.price(indicative), type: SensitiveValueType.currency) else const Text('Execution estimate unavailable'),
+              if (indicative != null && gross != null) SensitiveValueText(FinancialFormatter.price(indicative), isMasked: false, type: SensitiveValueType.currency) else const Text('Execution estimate unavailable'),
               Text('Available funds', style: context.textTheme.bodySmall),
               SensitiveValueText(FinancialFormatter.price(current.availableFunds), type: SensitiveValueType.currency),
               Text('Estimated cash requirement (${current.product.name})'),
-              if (cash.isFinite) SensitiveValueText(FinancialFormatter.price(cash), type: SensitiveValueType.currency) else const Text('Cash requirement exceeds supported range'),
+              if (cash.isFinite) SensitiveValueText(FinancialFormatter.price(cash), isMasked: false, type: SensitiveValueType.currency) else const Text('Cash requirement exceeds supported range'),
               if (!current.availableFunds.isFinite) ...[
                 const SizedBox(height: AppSpacing.sm),
                 const Text('Funding verification unavailable. Review funds before submitting.'),
@@ -148,21 +148,21 @@ class OrderSummary extends StatelessWidget {
               if (preview != null && preview.requirement.rates.initialBps < 10000) ...[
                 const SizedBox(height: AppSpacing.sm),
                 const Text('Hypothetical margin (not available for execution)'),
-                SensitiveValueText(FinancialFormatter.price(preview.requirement.initialPaise / 100), type: SensitiveValueType.currency),
+                SensitiveValueText(FinancialFormatter.price(preview.requirement.initialPaise / 100), isMasked: false, type: SensitiveValueType.currency),
                 const Text('Hypothetical maintenance margin'),
-                SensitiveValueText(FinancialFormatter.price(preview.requirement.maintenancePaise / 100), type: SensitiveValueType.currency),
+                SensitiveValueText(FinancialFormatter.price(preview.requirement.maintenancePaise / 100), isMasked: false, type: SensitiveValueType.currency),
                 const Text('Full cash remains required; leverage is disabled.'),
               ],
               if (gross == null) const Text('Fee estimate unavailable for invalid price or quantity'),
               const Text('Demo brokerage (single-fill estimate)'),
-              if (gross != null) SensitiveValueText(FinancialFormatter.price(brokerage), type: SensitiveValueType.currency),
+              if (gross != null) SensitiveValueText(FinancialFormatter.price(brokerage), isMasked: false, type: SensitiveValueType.currency),
               const Text('Demo tax (estimated)'),
-              if (gross != null) SensitiveValueText(FinancialFormatter.price(tax), type: SensitiveValueType.currency),
+              if (gross != null) SensitiveValueText(FinancialFormatter.price(tax), isMasked: false, type: SensitiveValueType.currency),
               const Text('Total estimated charges; partial fills may round separately'),
-              if (gross != null) SensitiveValueText(FinancialFormatter.price(estimatedCharges), type: SensitiveValueType.currency),
+              if (gross != null) SensitiveValueText(FinancialFormatter.price(estimatedCharges), isMasked: false, type: SensitiveValueType.currency),
               if (gross != null && current.side == OrderSide.sell) ...[
                 const Text('Estimated net sale proceeds'),
-                SensitiveValueText(FinancialFormatter.price(value - estimatedCharges), type: SensitiveValueType.currency),
+                SensitiveValueText(FinancialFormatter.price(value - estimatedCharges), isMasked: false, type: SensitiveValueType.currency),
               ],
               const SizedBox(height: AppSpacing.sm),
             ]);
@@ -182,6 +182,7 @@ class OrderSummary extends StatelessWidget {
                 ),
                 SensitiveValueText(
                   FinancialFormatter.price(data.$2),
+                  isMasked: false,
                   type: SensitiveValueType.currency,
                   style: context.appTextStyles.orderValue,
                 ),
@@ -264,8 +265,6 @@ LiveValueDirection _liveDirection(LivePriceTick? tick) =>
 const _sensitiveLabels = <String>{
   'Lots',
   'Quantity',
-  'Limit Price',
-  'Trigger Price',
 };
 
 class _CommittedFundingSummary extends StatefulWidget {
